@@ -161,3 +161,16 @@ def lot_events(session,bid,lot_id,limit=100):
         InventoryLotEvent.lot_id==lot_id).order_by(InventoryLotEvent.id.desc()).limit(min(200,max(1,limit)))
     return [dict(id=e.id,action=e.action,detail=e.detail,
         actor_id=e.actor_id,at=e.created_at.isoformat()) for e in session.scalars(q)]
+
+
+def recall_lot(session,bid,lot_id,actor_id,reason):
+    reason=(reason or '').strip()
+    if not 8 <= len(reason) <= 250:
+        raise DomainError('Recall justification must contain 8-250 characters')
+    lot=tenant_lot(session,bid,lot_id,lock=True)
+    if lot.status=='recalled':
+        raise DomainError('Lot is already recalled',409)
+    lot.status='recalled'
+    add_event(session,bid,lot_id,actor_id,'recalled',reason)
+    session.flush()
+    return lot
