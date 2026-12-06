@@ -187,3 +187,14 @@ def restore_lot(session,bid,lot_id,actor_id,reason):
     add_event(session,bid,lot_id,actor_id,'restored',reason)
     session.flush()
     return lot
+
+
+def expiry_bucket(lot,now=None,warning_days=30):
+    now=now or utcnow()
+    if lot.status=='recalled':return 'recalled'
+    if lot.expires_on is None:return 'unknown'
+    expiry=lot.expires_on
+    if expiry.tzinfo is None:expiry=expiry.replace(tzinfo=timezone.utc)
+    if expiry <= now:return 'expired'
+    if expiry <= now+timedelta(days=warning_days):return 'expiring_soon'
+    return 'current'
