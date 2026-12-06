@@ -1319,3 +1319,14 @@ def lot_search(request:Request,sku:str|None=None,status:str|None=None,
 @router.get('/lots/{lot_id}')
 def lot_get(lot_id:int,request:Request,session:Session=Depends(get_db)):
     return lot_service.lot_detail(session,read_access(request,session,False),lot_id)
+
+
+@router.post('/lots/{lot_id}/observations')
+def lot_record_observation(lot_id:int,payload:LotObserveIn,request:Request,
+                           x_csrf_token:str=Header(default=''),session:Session=Depends(get_db)):
+    actor=write_access(request,session,x_csrf_token)
+    observation,replayed=lot_service.observe_lot(session,actor.business_id,lot_id,
+        payload.warehouse_id,payload.bin_id,payload.quantity,actor.id)
+    session.commit()
+    return {'id':observation.id,'quantity':observation.quantity,'replayed':replayed,
+            'inventory_posted':False}
