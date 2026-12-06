@@ -1359,3 +1359,10 @@ def lot_locations(lot_id:int,request:Request,session:Session=Depends(get_db)):
 def lot_trace(lot_id:int,request:Request,limit:int=Query(default=100,ge=1,le=200),
               session:Session=Depends(get_db)):
     return lot_service.lot_events(session,read_access(request,session,False),lot_id,limit)
+
+
+@router.get('/lots-expiry/metrics')
+def lot_expiry_summary(request:Request,warehouse_id:int|None=Query(default=None,gt=0),
+          warning_days:int=Query(default=30,ge=1,le=365),session:Session=Depends(get_db)):
+    return lot_service.expiry_metrics(session,read_access(request,session,False),
+        warehouse_id,warning_days)
