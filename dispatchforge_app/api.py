@@ -1277,3 +1277,23 @@ def export_integrity_audit(request: Request,
     return Response(stream.getvalue(), media_type='text/csv; charset=utf-8',
         headers={'Content-Disposition': 'attachment; filename="elveriq-integrity-audit.csv"',
                  'Cache-Control': 'no-store'})
+
+
+# Advisory lot genealogy APIs; no stock movements are posted by these endpoints.
+from datetime import datetime as _datetime
+from . import lot_service
+
+class LotRegisterIn(BaseModel):
+    sku: str = Field(min_length=1,max_length=80)
+    lot_code: str = Field(min_length=1,max_length=80)
+    manufacturer: str = Field(default='',max_length=120)
+    manufactured_on: _datetime | None = None
+    expires_on: _datetime | None = None
+
+class LotObserveIn(BaseModel):
+    warehouse_id: int = Field(gt=0)
+    bin_id: int = Field(gt=0)
+    quantity: int = Field(ge=0,le=1_000_000)
+
+class LotDispositionIn(BaseModel):
+    reason: str = Field(min_length=8,max_length=250)
