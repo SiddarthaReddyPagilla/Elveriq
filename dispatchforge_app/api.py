@@ -1349,3 +1349,13 @@ def lot_restore(lot_id:int,payload:LotDispositionIn,request:Request,
     lot=lot_service.restore_lot(session,actor.business_id,lot_id,actor.id,payload.reason)
     session.commit()
     return {'id':lot.id,'status':lot.status}
+
+
+@router.get('/lots/{lot_id}/observations')
+def lot_locations(lot_id:int,request:Request,session:Session=Depends(get_db)):
+    return lot_service.lot_observations(session,read_access(request,session,False),lot_id)
+
+@router.get('/lots/{lot_id}/events')
+def lot_trace(lot_id:int,request:Request,limit:int=Query(default=100,ge=1,le=200),
+              session:Session=Depends(get_db)):
+    return lot_service.lot_events(session,read_access(request,session,False),lot_id,limit)
