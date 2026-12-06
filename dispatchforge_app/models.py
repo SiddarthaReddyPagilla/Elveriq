@@ -539,3 +539,22 @@ class ShipmentTrackingUpdate(Base):
     request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     recorded_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class InventoryLot(Base):
+    """Product lot identity and status; not an independent stock ledger."""
+    __tablename__ = 'inventory_lots'
+    __table_args__ = (
+        UniqueConstraint('business_id', 'product_id', 'lot_code', name='uq_inventory_lot_identity'),
+        CheckConstraint("status IN ('active','recalled')", name='lot_status_valid'),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey('businesses.id'), nullable=False, index=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey('products.id'), nullable=False)
+    lot_code: Mapped[str] = mapped_column(String(80), nullable=False)
+    manufacturer: Mapped[str] = mapped_column(String(120), default='', nullable=False)
+    manufactured_on: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_on: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), default='active', nullable=False)
+    created_by: Mapped[int] = mapped_column(ForeignKey('users.id'), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
