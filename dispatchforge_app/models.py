@@ -558,3 +558,20 @@ class InventoryLot(Base):
     status: Mapped[str] = mapped_column(String(16), default='active', nullable=False)
     created_by: Mapped[int] = mapped_column(ForeignKey('users.id'), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class LotBinObservation(Base):
+    """Latest evidenced physical lot quantity in a bin, not accounting stock."""
+    __tablename__ = 'lot_bin_observations'
+    __table_args__ = (
+        UniqueConstraint('business_id','lot_id','bin_id',name='uq_lot_bin_observation'),
+        CheckConstraint('quantity >= 0', name='lot_bin_quantity_nonnegative'),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey('businesses.id'), nullable=False, index=True)
+    warehouse_id: Mapped[int] = mapped_column(ForeignKey('warehouses.id'), nullable=False)
+    bin_id: Mapped[int] = mapped_column(ForeignKey('warehouse_bins.id'), nullable=False)
+    lot_id: Mapped[int] = mapped_column(ForeignKey('inventory_lots.id'), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    observed_by: Mapped[int] = mapped_column(ForeignKey('users.id'), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
