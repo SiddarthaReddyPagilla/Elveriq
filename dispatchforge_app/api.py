@@ -1330,3 +1330,22 @@ def lot_record_observation(lot_id:int,payload:LotObserveIn,request:Request,
     session.commit()
     return {'id':observation.id,'quantity':observation.quantity,'replayed':replayed,
             'inventory_posted':False}
+
+
+@router.post('/lots/{lot_id}/recall')
+def lot_recall(lot_id:int,payload:LotDispositionIn,request:Request,
+               x_csrf_token:str=Header(default=''),session:Session=Depends(get_db)):
+    actor=write_access(request,session,x_csrf_token)
+    require_role(actor,{'owner','manager'})
+    lot=lot_service.recall_lot(session,actor.business_id,lot_id,actor.id,payload.reason)
+    session.commit()
+    return {'id':lot.id,'status':lot.status}
+
+@router.post('/lots/{lot_id}/restore')
+def lot_restore(lot_id:int,payload:LotDispositionIn,request:Request,
+                x_csrf_token:str=Header(default=''),session:Session=Depends(get_db)):
+    actor=write_access(request,session,x_csrf_token)
+    require_role(actor,{'owner','manager'})
+    lot=lot_service.restore_lot(session,actor.business_id,lot_id,actor.id,payload.reason)
+    session.commit()
+    return {'id':lot.id,'status':lot.status}
