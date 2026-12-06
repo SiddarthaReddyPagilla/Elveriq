@@ -100,3 +100,15 @@ def list_lots(session, bid, sku=None, status=None, limit=100, after_id=None):
     return [dict(id=l.id,sku=products[l.product_id],code=l.lot_code,
         status=l.status,expires_on=l.expires_on.isoformat() if l.expires_on else None)
         for l in result]
+
+
+def tenant_bin_stock(session, bid, warehouse_id, bin_id, product_id):
+    bin_row=session.scalar(select(WarehouseBin).where(WarehouseBin.id==bin_id,
+        WarehouseBin.business_id==bid,WarehouseBin.warehouse_id==warehouse_id,
+        WarehouseBin.active.is_(True)))
+    stock=session.scalar(select(BinStock).where(BinStock.bin_id==bin_id,
+        BinStock.business_id==bid,BinStock.warehouse_id==warehouse_id,
+        BinStock.product_id==product_id).with_for_update())
+    if not bin_row or not stock:
+        raise DomainError('Active bin with SKU stock not found',404)
+    return stock
