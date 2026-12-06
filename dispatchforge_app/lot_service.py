@@ -44,3 +44,8 @@ def tenant_lot(session, bid, lot_id, lock=False):
     if lot is None:
         raise DomainError('Lot not found in workspace', 404)
     return lot
+
+
+def add_event(session, bid, lot_id, actor_id, action, detail):
+    session.add(InventoryLotEvent(business_id=bid, lot_id=lot_id, actor_id=actor_id,
+                                 action=action, detail=detail[:250]))
