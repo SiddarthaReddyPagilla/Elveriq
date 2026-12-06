@@ -575,3 +575,15 @@ class LotBinObservation(Base):
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     observed_by: Mapped[int] = mapped_column(ForeignKey('users.id'), nullable=False)
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class InventoryLotEvent(Base):
+    """Append-only trace for lot registration, observations, and recalls."""
+    __tablename__ = 'inventory_lot_events'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey('businesses.id'), nullable=False, index=True)
+    lot_id: Mapped[int] = mapped_column(ForeignKey('inventory_lots.id'), nullable=False)
+    actor_id: Mapped[int] = mapped_column(ForeignKey('users.id'), nullable=False)
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    detail: Mapped[str] = mapped_column(String(250), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
