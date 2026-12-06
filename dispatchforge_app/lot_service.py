@@ -112,3 +112,35 @@ def tenant_bin_stock(session, bid, warehouse_id, bin_id, product_id):
     if not bin_row or not stock:
         raise DomainError('Active bin with SKU stock not found',404)
     return stock
+
+
+def observe_lot(session, bid, lot_id, warehouse_id, bin_id, quantity, actor_id):
+    if type(quantity) is not int or not 0 <= quantity <= 1_000_000:
+        raise DomainError('Observed quantity must be 0 to 1,000,000')
+    lot = tenant_lot(session,bid,lot_id,lock=True)
+    if lot.status != 'active':
+        raise DomainError('Cannot observe recalled lot as available',409)
+    stock = tenant_bin_stock(session,bid,warehouse_id,bin_id,lot.product_id)
+    previous=session.scalar(select(LotBinObservation).where(
+        LotBinObservation.business_id==bid,LotBinObservation.bin_id==bin_id,
+        LotBinObservation.lot_id==lot_id).with_for_update())
+    total=int(session.scalar(select(func.coalesce(func.sum(LotBinObservation.quantity),0))
+        .join(InventoryLot,InventoryLot.id==LotBinObservation.lot_id)
+        .where(LotBinObservation.business_id==bid,LotBinObservation.bin_id==bin_id,
+               InventoryLot.product_id==lot.product_id)) or 0)
+    if total - (previous.quantity if previous else 0) + quantity > stock.on_hand:
+        raise DomainError('Observed lot units exceed physical bin stock',409)
+    if previous is not None and previous.quantity == quantity:
+        return previous, True
+    if previous is None:
+        previous=LotBinObservation(business_id=bid,warehouse_id=warehouse_id,
+            bin_id=bin_id,lot_id=lot_id,quantity=quantity,observed_by=actor_id)
+        session.add(previous)
+    else:
+        previous.quantity=quantity
+        previous.observed_by=actor_id
+        previous.observed_at=utcnow()
+    session.flush()
+    add_event(session,bid,lot_id,actor_id,'observed',
+        f'Warehouse {warehouse_id}, bin {bin_id}: {quantity} observed units')
+    return previous, False
