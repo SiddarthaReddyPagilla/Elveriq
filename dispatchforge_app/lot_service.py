@@ -198,3 +198,20 @@ def expiry_bucket(lot,now=None,warning_days=30):
     if expiry <= now:return 'expired'
     if expiry <= now+timedelta(days=warning_days):return 'expiring_soon'
     return 'current'
+
+
+def expiry_metrics(session,bid,warehouse_id=None,warning_days=30):
+    if not 1 <= warning_days <= 365:
+        raise DomainError('Warning horizon must be 1-365 days')
+    if warehouse_id is not None and session.scalar(select(Warehouse.id).where(
+        Warehouse.id==warehouse_id,Warehouse.business_id==bid)) is None:
+        raise DomainError('Warehouse not found',404)
+    q=select(InventoryLot).where(InventoryLot.business_id==bid)
+    if warehouse_id is not None:
+        q=q.where(InventoryLot.id.in_(select(LotBinObservation.lot_id).where(
+            LotBinObservation.business_id==bid,LotBinObservation.warehouse_id==warehouse_id,
+            LotBinObservation.quantity>0)))
+    summary={'current':0,'expiring_soon':0,'expired':0,'recalled':0,'unknown':0}
+    for lot in session.scalars(q):summary[expiry_bucket(lot,warning_days=warning_days)]+=1
+    return dict(summary,warehouse_id=warehouse_id,warning_days=warning_days,
+                advisory_only=True)
