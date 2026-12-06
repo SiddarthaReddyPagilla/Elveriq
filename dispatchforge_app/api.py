@@ -1308,3 +1308,14 @@ def lot_register(payload:LotRegisterIn,request:Request,x_csrf_token:str=Header(d
         payload.lot_code,payload.manufacturer,payload.manufactured_on,payload.expires_on,actor.id)
     session.commit()
     return {'id':lot.id,'code':lot.lot_code,'replayed':replayed}
+
+
+@router.get('/lots')
+def lot_search(request:Request,sku:str|None=None,status:str|None=None,
+               after_id:int|None=Query(default=None,gt=0),limit:int=Query(default=100,ge=1,le=200),
+               session:Session=Depends(get_db)):
+    return lot_service.list_lots(session,read_access(request,session,False),sku,status,limit,after_id)
+
+@router.get('/lots/{lot_id}')
+def lot_get(lot_id:int,request:Request,session:Session=Depends(get_db)):
+    return lot_service.lot_detail(session,read_access(request,session,False),lot_id)
