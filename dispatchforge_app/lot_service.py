@@ -144,3 +144,12 @@ def observe_lot(session, bid, lot_id, warehouse_id, bin_id, quantity, actor_id):
     add_event(session,bid,lot_id,actor_id,'observed',
         f'Warehouse {warehouse_id}, bin {bin_id}: {quantity} observed units')
     return previous, False
+
+
+def lot_observations(session,bid,lot_id):
+    tenant_lot(session,bid,lot_id)
+    q=select(LotBinObservation,WarehouseBin.code).join(WarehouseBin,WarehouseBin.id==LotBinObservation.bin_id).where(
+        LotBinObservation.business_id==bid,LotBinObservation.lot_id==lot_id,
+        WarehouseBin.business_id==bid)
+    return [dict(warehouse_id=o.warehouse_id,bin_id=o.bin_id,bin_code=code,
+        quantity=o.quantity,observed_at=o.observed_at.isoformat()) for o,code in session.execute(q)]
