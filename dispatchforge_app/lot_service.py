@@ -83,3 +83,20 @@ def lot_detail(session, bid, lot_id):
         manufactured_on=lot.manufactured_on.isoformat() if lot.manufactured_on else None,
         expires_on=lot.expires_on.isoformat() if lot.expires_on else None,
         created_at=lot.created_at.isoformat())
+
+
+def list_lots(session, bid, sku=None, status=None, limit=100, after_id=None):
+    if status not in (None, 'active','recalled'):
+        raise DomainError('Invalid lot status')
+    q = select(InventoryLot).where(InventoryLot.business_id == bid)
+    if sku:
+        q = q.where(InventoryLot.product_id == tenant_product(session,bid,sku).id)
+    if status:
+        q = q.where(InventoryLot.status == status)
+    if after_id is not None:
+        q = q.where(InventoryLot.id < after_id)
+    result = session.scalars(q.order_by(InventoryLot.id.desc()).limit(min(200,max(1,limit)))).all()
+    products = dict(session.execute(select(Product.id,Product.sku).where(Product.business_id == bid)).all())
+    return [dict(id=l.id,sku=products[l.product_id],code=l.lot_code,
+        status=l.status,expires_on=l.expires_on.isoformat() if l.expires_on else None)
+        for l in result]
