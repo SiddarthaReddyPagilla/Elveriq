@@ -153,3 +153,11 @@ def lot_observations(session,bid,lot_id):
         WarehouseBin.business_id==bid)
     return [dict(warehouse_id=o.warehouse_id,bin_id=o.bin_id,bin_code=code,
         quantity=o.quantity,observed_at=o.observed_at.isoformat()) for o,code in session.execute(q)]
+
+
+def lot_events(session,bid,lot_id,limit=100):
+    tenant_lot(session,bid,lot_id)
+    q=select(InventoryLotEvent).where(InventoryLotEvent.business_id==bid,
+        InventoryLotEvent.lot_id==lot_id).order_by(InventoryLotEvent.id.desc()).limit(min(200,max(1,limit)))
+    return [dict(id=e.id,action=e.action,detail=e.detail,
+        actor_id=e.actor_id,at=e.created_at.isoformat()) for e in session.scalars(q)]
