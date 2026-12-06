@@ -28,3 +28,19 @@ def validate_dates(manufactured_on, expires_on):
     if manufactured_on and expires_on and manufactured_on >= expires_on:
         raise DomainError('Expiry must occur after manufacture date')
     return manufactured_on, expires_on
+
+
+def tenant_product(session, bid, sku):
+    product = session.scalar(select(Product).where(Product.business_id == bid,
+                        Product.sku == (sku or '').strip().upper()))
+    if not product:
+        raise DomainError('SKU not found in workspace', 404)
+    return product
+
+
+def tenant_lot(session, bid, lot_id, lock=False):
+    q = select(InventoryLot).where(InventoryLot.id == lot_id, InventoryLot.business_id == bid)
+    lot = session.scalar(q.with_for_update() if lock else q)
+    if lot is None:
+        raise DomainError('Lot not found in workspace', 404)
+    return lot
