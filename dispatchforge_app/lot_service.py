@@ -174,3 +174,16 @@ def recall_lot(session,bid,lot_id,actor_id,reason):
     add_event(session,bid,lot_id,actor_id,'recalled',reason)
     session.flush()
     return lot
+
+
+def restore_lot(session,bid,lot_id,actor_id,reason):
+    reason=(reason or '').strip()
+    if not 8 <= len(reason) <= 250:
+        raise DomainError('Release justification must contain 8-250 characters')
+    lot=tenant_lot(session,bid,lot_id,lock=True)
+    if lot.status!='recalled':
+        raise DomainError('Only recalled lots can be restored',409)
+    lot.status='active'
+    add_event(session,bid,lot_id,actor_id,'restored',reason)
+    session.flush()
+    return lot
