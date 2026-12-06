@@ -215,3 +215,16 @@ def expiry_metrics(session,bid,warehouse_id=None,warning_days=30):
     for lot in session.scalars(q):summary[expiry_bucket(lot,warning_days=warning_days)]+=1
     return dict(summary,warehouse_id=warehouse_id,warning_days=warning_days,
                 advisory_only=True)
+
+
+def recalled_bin_expr():
+    """Conservative new-pick guard: any observed recalled lot locks the whole bin/SKU."""
+    return exists(select(LotBinObservation.id).join(InventoryLot,
+        InventoryLot.id==LotBinObservation.lot_id).where(
+        LotBinObservation.business_id==BinStock.business_id,
+        LotBinObservation.warehouse_id==BinStock.warehouse_id,
+        LotBinObservation.bin_id==BinStock.bin_id,
+        InventoryLot.business_id==BinStock.business_id,
+        InventoryLot.product_id==BinStock.product_id,
+        InventoryLot.status=='recalled',LotBinObservation.quantity>0)
+        .correlate(BinStock))
