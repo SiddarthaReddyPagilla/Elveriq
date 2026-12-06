@@ -1297,3 +1297,14 @@ class LotObserveIn(BaseModel):
 
 class LotDispositionIn(BaseModel):
     reason: str = Field(min_length=8,max_length=250)
+
+
+@router.post('/lots')
+def lot_register(payload:LotRegisterIn,request:Request,x_csrf_token:str=Header(default=''),
+                 session:Session=Depends(get_db)):
+    actor=write_access(request,session,x_csrf_token)
+    require_role(actor,{'owner','manager'})
+    lot,replayed=lot_service.create_lot(session,actor.business_id,payload.sku,
+        payload.lot_code,payload.manufacturer,payload.manufactured_on,payload.expires_on,actor.id)
+    session.commit()
+    return {'id':lot.id,'code':lot.lot_code,'replayed':replayed}
