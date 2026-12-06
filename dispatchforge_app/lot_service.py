@@ -49,3 +49,26 @@ def tenant_lot(session, bid, lot_id, lock=False):
 def add_event(session, bid, lot_id, actor_id, action, detail):
     session.add(InventoryLotEvent(business_id=bid, lot_id=lot_id, actor_id=actor_id,
                                  action=action, detail=detail[:250]))
+
+
+def create_lot(session, bid, sku, code, manufacturer, manufactured_on,
+               expires_on, actor_id):
+    product = tenant_product(session, bid, sku)
+    code = normalize_code(code)
+    validate_dates(manufactured_on, expires_on)
+    manufacturer = (manufacturer or '').strip()
+    if len(manufacturer) > 120:
+        raise DomainError('Manufacturer name is too long')
+    found = session.scalar(select(InventoryLot).where(InventoryLot.business_id == bid,
+        InventoryLot.product_id == product.id, InventoryLot.lot_code == code))
+    if found:
+        if (found.manufacturer, found.manufactured_on, found.expires_on) != (manufacturer, manufactured_on, expires_on):
+            raise DomainError('Existing lot has conflicting batch metadata', 409)
+        return found, True
+    lot = InventoryLot(business_id=bid, product_id=product.id, lot_code=code,
+        manufacturer=manufacturer, manufactured_on=manufactured_on, expires_on=expires_on,
+        created_by=actor_id, status='active')
+    session.add(lot)
+    session.flush()
+    add_event(session,bid,lot.id,actor_id,'registered',f'Lot {code} registered')
+    return lot, False
