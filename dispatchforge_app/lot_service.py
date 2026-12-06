@@ -19,3 +19,12 @@ def normalize_code(value):
     if not CODE.fullmatch(code):
         raise DomainError('Lot code must be 1-80 letters, numbers or ._:-')
     return code
+
+
+def validate_dates(manufactured_on, expires_on):
+    for value in (manufactured_on, expires_on):
+        if value is not None and (not isinstance(value, datetime) or value.tzinfo is None):
+            raise DomainError('Lot dates must be timezone-aware')
+    if manufactured_on and expires_on and manufactured_on >= expires_on:
+        raise DomainError('Expiry must occur after manufacture date')
+    return manufactured_on, expires_on
