@@ -539,3 +539,51 @@ class ShipmentTrackingUpdate(Base):
     request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
     recorded_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class InventoryLot(Base):
+    """Product lot identity and status; not an independent stock ledger."""
+    __tablename__ = 'inventory_lots'
+    __table_args__ = (
+        UniqueConstraint('business_id', 'product_id', 'lot_code', name='uq_inventory_lot_identity'),
+        CheckConstraint("status IN ('active','recalled')", name='lot_status_valid'),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey('businesses.id'), nullable=False, index=True)
+    product_id: Mapped[int] = mapped_column(ForeignKey('products.id'), nullable=False)
+    lot_code: Mapped[str] = mapped_column(String(80), nullable=False)
+    manufacturer: Mapped[str] = mapped_column(String(120), default='', nullable=False)
+    manufactured_on: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_on: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), default='active', nullable=False)
+    created_by: Mapped[int] = mapped_column(ForeignKey('users.id'), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class LotBinObservation(Base):
+    """Latest evidenced physical lot quantity in a bin, not accounting stock."""
+    __tablename__ = 'lot_bin_observations'
+    __table_args__ = (
+        UniqueConstraint('business_id','lot_id','bin_id',name='uq_lot_bin_observation'),
+        CheckConstraint('quantity >= 0', name='lot_bin_quantity_nonnegative'),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey('businesses.id'), nullable=False, index=True)
+    warehouse_id: Mapped[int] = mapped_column(ForeignKey('warehouses.id'), nullable=False)
+    bin_id: Mapped[int] = mapped_column(ForeignKey('warehouse_bins.id'), nullable=False)
+    lot_id: Mapped[int] = mapped_column(ForeignKey('inventory_lots.id'), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    observed_by: Mapped[int] = mapped_column(ForeignKey('users.id'), nullable=False)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class InventoryLotEvent(Base):
+    """Append-only trace for lot registration, observations, and recalls."""
+    __tablename__ = 'inventory_lot_events'
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey('businesses.id'), nullable=False, index=True)
+    lot_id: Mapped[int] = mapped_column(ForeignKey('inventory_lots.id'), nullable=False)
+    actor_id: Mapped[int] = mapped_column(ForeignKey('users.id'), nullable=False)
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    detail: Mapped[str] = mapped_column(String(250), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

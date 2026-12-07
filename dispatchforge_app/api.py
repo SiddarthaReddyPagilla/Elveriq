@@ -1277,3 +1277,92 @@ def export_integrity_audit(request: Request,
     return Response(stream.getvalue(), media_type='text/csv; charset=utf-8',
         headers={'Content-Disposition': 'attachment; filename="elveriq-integrity-audit.csv"',
                  'Cache-Control': 'no-store'})
+
+
+# Advisory lot genealogy APIs; no stock movements are posted by these endpoints.
+from datetime import datetime as _datetime
+from . import lot_service
+
+class LotRegisterIn(BaseModel):
+    sku: str = Field(min_length=1,max_length=80)
+    lot_code: str = Field(min_length=1,max_length=80)
+    manufacturer: str = Field(default='',max_length=120)
+    manufactured_on: _datetime | None = None
+    expires_on: _datetime | None = None
+
+class LotObserveIn(BaseModel):
+    warehouse_id: int = Field(gt=0)
+    bin_id: int = Field(gt=0)
+    quantity: int = Field(ge=0,le=1_000_000)
+
+class LotDispositionIn(BaseModel):
+    reason: str = Field(min_length=8,max_length=250)
+
+
+@router.post('/lots')
+def lot_register(payload:LotRegisterIn,request:Request,x_csrf_token:str=Header(default=''),
+                 session:Session=Depends(get_db)):
+    actor=write_access(request,session,x_csrf_token)
+    require_role(actor,{'owner','manager'})
+    lot,replayed=lot_service.create_lot(session,actor.business_id,payload.sku,
+        payload.lot_code,payload.manufacturer,payload.manufactured_on,payload.expires_on,actor.id)
+    session.commit()
+    return {'id':lot.id,'code':lot.lot_code,'replayed':replayed}
+
+
+@router.get('/lots')
+def lot_search(request:Request,sku:str|None=None,status:str|None=None,
+               after_id:int|None=Query(default=None,gt=0),limit:int=Query(default=100,ge=1,le=200),
+               session:Session=Depends(get_db)):
+    return lot_service.list_lots(session,read_access(request,session,False),sku,status,limit,after_id)
+
+@router.get('/lots/{lot_id}')
+def lot_get(lot_id:int,request:Request,session:Session=Depends(get_db)):
+    return lot_service.lot_detail(session,read_access(request,session,False),lot_id)
+
+
+@router.post('/lots/{lot_id}/observations')
+def lot_record_observation(lot_id:int,payload:LotObserveIn,request:Request,
+                           x_csrf_token:str=Header(default=''),session:Session=Depends(get_db)):
+    actor=write_access(request,session,x_csrf_token)
+    observation,replayed=lot_service.observe_lot(session,actor.business_id,lot_id,
+        payload.warehouse_id,payload.bin_id,payload.quantity,actor.id)
+    session.commit()
+    return {'id':observation.id,'quantity':observation.quantity,'replayed':replayed,
+            'inventory_posted':False}
+
+
+@router.post('/lots/{lot_id}/recall')
+def lot_recall(lot_id:int,payload:LotDispositionIn,request:Request,
+               x_csrf_token:str=Header(default=''),session:Session=Depends(get_db)):
+    actor=write_access(request,session,x_csrf_token)
+    require_role(actor,{'owner','manager'})
+    lot=lot_service.recall_lot(session,actor.business_id,lot_id,actor.id,payload.reason)
+    session.commit()
+    return {'id':lot.id,'status':lot.status}
+
+@router.post('/lots/{lot_id}/restore')
+def lot_restore(lot_id:int,payload:LotDispositionIn,request:Request,
+                x_csrf_token:str=Header(default=''),session:Session=Depends(get_db)):
+    actor=write_access(request,session,x_csrf_token)
+    require_role(actor,{'owner','manager'})
+    lot=lot_service.restore_lot(session,actor.business_id,lot_id,actor.id,payload.reason)
+    session.commit()
+    return {'id':lot.id,'status':lot.status}
+
+
+@router.get('/lots/{lot_id}/observations')
+def lot_locations(lot_id:int,request:Request,session:Session=Depends(get_db)):
+    return lot_service.lot_observations(session,read_access(request,session,False),lot_id)
+
+@router.get('/lots/{lot_id}/events')
+def lot_trace(lot_id:int,request:Request,limit:int=Query(default=100,ge=1,le=200),
+              session:Session=Depends(get_db)):
+    return lot_service.lot_events(session,read_access(request,session,False),lot_id,limit)
+
+
+@router.get('/lots-expiry/metrics')
+def lot_expiry_summary(request:Request,warehouse_id:int|None=Query(default=None,gt=0),
+          warning_days:int=Query(default=30,ge=1,le=365),session:Session=Depends(get_db)):
+    return lot_service.expiry_metrics(session,read_access(request,session,False),
+        warehouse_id,warning_days)
