@@ -14,7 +14,8 @@ observation identifies a recalled lot in that bin.
 - **No full FEFO enforcement.** Pickers cannot yet choose exact lots for picks;
   absent or stale observations may miss recalled or expired stock.
 - **Expiry is advisory.** Expired lots are surfaced as alerts but not universally
-  blocked across old fulfillment paths. Use manual quality holds as appropriate.
+  blocked across old fulfillment paths. Quality-hold quarantine is not part of
+  this codebase yet, so expired stock must be withheld operationally.
 - The recall guard covers **new outbound plans** in bins with positive observed
   recalled units, not legacy transfers, adjustments, relocations, cycle counts,
   existing queued picks or external fulfillment.
@@ -27,7 +28,7 @@ observation identifies a recalled lot in that bin.
 
 ## Deployment checklist
 
-1. Confirm all earlier migrations, especially `20261130_quality_holds.sql`,
+1. Confirm all earlier migrations (through `20261116_operations_readiness.sql`)
    have run successfully on a disposable PostgreSQL staging database.
 2. Back up production data and rehearse restoring that backup.
 3. Apply `migrations/20261205_lot_traceability.sql` to staging, then run tests
