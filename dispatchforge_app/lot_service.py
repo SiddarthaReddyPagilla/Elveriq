@@ -228,3 +228,26 @@ def recalled_bin_expr():
         InventoryLot.product_id==BinStock.product_id,
         InventoryLot.status=='recalled',LotBinObservation.quantity>0)
         .correlate(BinStock))
+
+
+def restricted_bin_expr(as_of=None):
+    """Observed recalled OR expired units block the entire bin/SKU for new picks.
+
+    Conservative by-bin guard: this is NOT batch-specific stock allocation.
+    An absent observation cannot prove that a bin contains no restricted lots.
+    """
+    cutoff = as_of or utcnow()
+    if cutoff.tzinfo is None:
+        raise DomainError('Restriction cutoff must have a timezone')
+    return exists(select(LotBinObservation.id).join(InventoryLot,
+        InventoryLot.id == LotBinObservation.lot_id).where(
+        LotBinObservation.business_id == BinStock.business_id,
+        LotBinObservation.warehouse_id == BinStock.warehouse_id,
+        LotBinObservation.bin_id == BinStock.bin_id,
+        InventoryLot.business_id == BinStock.business_id,
+        InventoryLot.product_id == BinStock.product_id,
+        LotBinObservation.quantity > 0,
+        or_(InventoryLot.status == 'recalled',
+            and_(InventoryLot.expires_on.is_not(None),
+                 InventoryLot.expires_on <= cutoff)))
+        .correlate(BinStock))
