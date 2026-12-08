@@ -283,3 +283,30 @@ def restricted_locations(session, bid, warehouse_id=None, limit=100):
             observed_units=obs.quantity, observed_at=obs.observed_at.isoformat(),
             expires_on=lot.expires_on.isoformat() if lot.expires_on else None))
     return result
+
+
+def restriction_summary(session, bid, warehouse_id=None):
+    """Counts restricted observed locations, not authoritative held stock units."""
+    if warehouse_id is not None and not session.scalar(select(Warehouse.id).where(
+            Warehouse.id == warehouse_id, Warehouse.business_id == bid)):
+        raise DomainError('Warehouse not found', 404)
+    cutoff = utcnow()
+    q = (select(LotBinObservation.bin_id, InventoryLot.product_id, InventoryLot.status,
+                InventoryLot.expires_on, LotBinObservation.quantity)
+         .join(InventoryLot, InventoryLot.id == LotBinObservation.lot_id)
+         .where(LotBinObservation.business_id == bid, InventoryLot.business_id == bid,
+                LotBinObservation.quantity > 0,
+                or_(InventoryLot.status == 'recalled',
+                    and_(InventoryLot.expires_on.is_not(None), InventoryLot.expires_on <= cutoff))))
+    if warehouse_id is not None:
+        q=q.where(LotBinObservation.warehouse_id == warehouse_id)
+    pairs=set(); recalled=expired=observed_units=0
+    for bin_id,product_id,status,expires_on,quantity in session.execute(q):
+        pairs.add((bin_id,product_id))
+        observed_units+=quantity
+        if status=='recalled':recalled+=1
+        else:expired+=1
+    return dict(warehouse_id=warehouse_id,restricted_bin_skus=len(pairs),
+                recalled_observations=recalled,expired_observations=expired,
+                restricted_observed_units=observed_units,
+                advisory_only=True,stock_ledger_unchanged=True)
