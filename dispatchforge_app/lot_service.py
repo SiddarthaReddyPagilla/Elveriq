@@ -98,7 +98,8 @@ def list_lots(session, bid, sku=None, status=None, limit=100, after_id=None):
     result = session.scalars(q.order_by(InventoryLot.id.desc()).limit(min(200,max(1,limit)))).all()
     products = dict(session.execute(select(Product.id,Product.sku).where(Product.business_id == bid)).all())
     return [dict(id=l.id,sku=products[l.product_id],code=l.lot_code,
-        status=l.status,expires_on=l.expires_on.isoformat() if l.expires_on else None)
+        status=l.status,exposure=expiry_bucket(l),
+        expires_on=l.expires_on.isoformat() if l.expires_on else None)
         for l in result]
 
 
