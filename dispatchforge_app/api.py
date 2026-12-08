@@ -1366,3 +1366,15 @@ def lot_expiry_summary(request:Request,warehouse_id:int|None=Query(default=None,
           warning_days:int=Query(default=30,ge=1,le=365),session:Session=Depends(get_db)):
     return lot_service.expiry_metrics(session,read_access(request,session,False),
         warehouse_id,warning_days)
+
+
+@router.get('/lots-restrictions/locations')
+def lot_restricted_locations(request:Request,warehouse_id:int|None=Query(default=None,gt=0),
+       limit:int=Query(default=100,ge=1,le=200),session:Session=Depends(get_db)):
+    return lot_service.restricted_locations(session,read_access(request,session,False),
+        warehouse_id,limit)
+
+@router.get('/lots-restrictions/summary')
+def lot_restriction_summary(request:Request,warehouse_id:int|None=Query(default=None,gt=0),
+                            session:Session=Depends(get_db)):
+    return lot_service.restriction_summary(session,read_access(request,session,False),warehouse_id)

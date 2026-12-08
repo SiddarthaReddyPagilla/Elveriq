@@ -79,7 +79,7 @@ def lot_detail(session, bid, lot_id):
     product = session.scalar(select(Product).where(Product.id == lot.product_id,
         Product.business_id == bid))
     return dict(id=lot.id, sku=product.sku, code=lot.lot_code, status=lot.status,
-        manufacturer=lot.manufacturer,
+        exposure=expiry_bucket(lot), manufacturer=lot.manufacturer,
         manufactured_on=lot.manufactured_on.isoformat() if lot.manufactured_on else None,
         expires_on=lot.expires_on.isoformat() if lot.expires_on else None,
         created_at=lot.created_at.isoformat())
@@ -98,7 +98,8 @@ def list_lots(session, bid, sku=None, status=None, limit=100, after_id=None):
     result = session.scalars(q.order_by(InventoryLot.id.desc()).limit(min(200,max(1,limit)))).all()
     products = dict(session.execute(select(Product.id,Product.sku).where(Product.business_id == bid)).all())
     return [dict(id=l.id,sku=products[l.product_id],code=l.lot_code,
-        status=l.status,expires_on=l.expires_on.isoformat() if l.expires_on else None)
+        status=l.status,exposure=expiry_bucket(l),
+        expires_on=l.expires_on.isoformat() if l.expires_on else None)
         for l in result]
 
 
@@ -228,3 +229,85 @@ def recalled_bin_expr():
         InventoryLot.product_id==BinStock.product_id,
         InventoryLot.status=='recalled',LotBinObservation.quantity>0)
         .correlate(BinStock))
+
+
+def restricted_bin_expr(as_of=None):
+    """Observed recalled OR expired units block the entire bin/SKU for new picks.
+
+    Conservative by-bin guard: this is NOT batch-specific stock allocation.
+    An absent observation cannot prove that a bin contains no restricted lots.
+    """
+    cutoff = as_of or utcnow()
+    if cutoff.tzinfo is None:
+        raise DomainError('Restriction cutoff must have a timezone')
+    return exists(select(LotBinObservation.id).join(InventoryLot,
+        InventoryLot.id == LotBinObservation.lot_id).where(
+        LotBinObservation.business_id == BinStock.business_id,
+        LotBinObservation.warehouse_id == BinStock.warehouse_id,
+        LotBinObservation.bin_id == BinStock.bin_id,
+        InventoryLot.business_id == BinStock.business_id,
+        InventoryLot.product_id == BinStock.product_id,
+        LotBinObservation.quantity > 0,
+        or_(InventoryLot.status == 'recalled',
+            and_(InventoryLot.expires_on.is_not(None),
+                 InventoryLot.expires_on <= cutoff)))
+        .correlate(BinStock))
+
+
+def restricted_locations(session, bid, warehouse_id=None, limit=100):
+    """Read-only evidence of restricted bin/SKU pairs; observations may be stale."""
+    if warehouse_id is not None and not session.scalar(select(Warehouse.id).where(
+            Warehouse.id == warehouse_id, Warehouse.business_id == bid)):
+        raise DomainError('Warehouse not found', 404)
+    if type(limit) is not int or not 1 <= limit <= 200:
+        raise DomainError('Limit must be between 1 and 200')
+    cutoff = utcnow()
+    q = (select(LotBinObservation, InventoryLot, Product.sku, WarehouseBin.code)
+         .join(InventoryLot, InventoryLot.id == LotBinObservation.lot_id)
+         .join(Product, Product.id == InventoryLot.product_id)
+         .join(WarehouseBin, WarehouseBin.id == LotBinObservation.bin_id)
+         .where(LotBinObservation.business_id == bid,
+                InventoryLot.business_id == bid, Product.business_id == bid,
+                WarehouseBin.business_id == bid,
+                WarehouseBin.warehouse_id == LotBinObservation.warehouse_id,
+                LotBinObservation.quantity > 0,
+                or_(InventoryLot.status == 'recalled',
+                    and_(InventoryLot.expires_on.is_not(None),
+                         InventoryLot.expires_on <= cutoff))))
+    if warehouse_id is not None:
+        q = q.where(LotBinObservation.warehouse_id == warehouse_id)
+    result = []
+    for obs, lot, sku, code in session.execute(q.order_by(LotBinObservation.id.desc()).limit(limit)):
+        result.append(dict(warehouse_id=obs.warehouse_id, bin_id=obs.bin_id,
+            bin_code=code, sku=sku, lot_id=lot.id, lot_code=lot.lot_code,
+            reason='recalled' if lot.status == 'recalled' else 'expired',
+            observed_units=obs.quantity, observed_at=obs.observed_at.isoformat(),
+            expires_on=lot.expires_on.isoformat() if lot.expires_on else None))
+    return result
+
+
+def restriction_summary(session, bid, warehouse_id=None):
+    """Counts restricted observed locations, not authoritative held stock units."""
+    if warehouse_id is not None and not session.scalar(select(Warehouse.id).where(
+            Warehouse.id == warehouse_id, Warehouse.business_id == bid)):
+        raise DomainError('Warehouse not found', 404)
+    cutoff = utcnow()
+    q = (select(LotBinObservation.bin_id, InventoryLot.product_id, InventoryLot.status,
+                InventoryLot.expires_on, LotBinObservation.quantity)
+         .join(InventoryLot, InventoryLot.id == LotBinObservation.lot_id)
+         .where(LotBinObservation.business_id == bid, InventoryLot.business_id == bid,
+                LotBinObservation.quantity > 0,
+                or_(InventoryLot.status == 'recalled',
+                    and_(InventoryLot.expires_on.is_not(None), InventoryLot.expires_on <= cutoff))))
+    if warehouse_id is not None:
+        q=q.where(LotBinObservation.warehouse_id == warehouse_id)
+    pairs=set(); recalled=expired=observed_units=0
+    for bin_id,product_id,status,expires_on,quantity in session.execute(q):
+        pairs.add((bin_id,product_id))
+        observed_units+=quantity
+        if status=='recalled':recalled+=1
+        else:expired+=1
+    return dict(warehouse_id=warehouse_id,restricted_bin_skus=len(pairs),
+                recalled_observations=recalled,expired_observations=expired,
+                restricted_observed_units=observed_units,
+                advisory_only=True,stock_ledger_unchanged=True)
