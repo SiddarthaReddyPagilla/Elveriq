@@ -224,10 +224,14 @@ def scan_pick(session: Session, bid: int, pick_id: int, actor_id: int,
         _event(session, pick, actor_id, 'scan_rejected', 'SKU/bin verification mismatch')
         session.flush()
         raise DomainError("Outbound scan verification failed: check SKU and source bin", 409)
+    # Recheck inside the conditional stock write: a lot may have been recalled
+    # or reached its expiration after the pick plan was created.
+    from .lot_service import restricted_bin_expr
     result = session.execute(update(BinStock).where(
         BinStock.business_id == bid, BinStock.warehouse_id == pick.warehouse_id,
         BinStock.bin_id == pick.bin_id, BinStock.product_id == pick.product_id,
-        BinStock.on_hand >= pick.quantity, BinStock.allocated >= pick.quantity
+        BinStock.on_hand >= pick.quantity, BinStock.allocated >= pick.quantity,
+        ~restricted_bin_expr()
     ).values(on_hand=BinStock.on_hand - pick.quantity,
              allocated=BinStock.allocated - pick.quantity))
     if result.rowcount != 1:
