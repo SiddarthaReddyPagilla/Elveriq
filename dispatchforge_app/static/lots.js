@@ -18,12 +18,25 @@
   function td(row,text) { const c=document.createElement('td');c.textContent=String(text ?? '');row.appendChild(c); }
   async function refresh() {
     try {
-      const [lots,metrics]=await Promise.all([api('/lots?limit=200'),api('/lots-expiry/metrics')]);
+      const [lots,metrics,blocked,summary]=await Promise.all([
+        api('/lots?limit=200'),api('/lots-expiry/metrics'),
+        api('/lots-restrictions/locations?limit=100'),api('/lots-restrictions/summary')]);
+      get('lot-restriction-summary').textContent=
+        `${summary.restricted_bin_skus} blocked bin/SKU pairs · ${summary.restricted_observed_units} observed units (advisory)`;
+      const riskTable=document.createElement('table');const riskHead=document.createElement('tr');
+      ['Bin','SKU','Lot','Reason','Observed units'].forEach(label=>{
+        const th=document.createElement('th');th.textContent=label;riskHead.appendChild(th);
+      });riskTable.appendChild(riskHead);
+      for(const record of blocked){const tr=document.createElement('tr');
+        [record.bin_code,record.sku,record.lot_code,record.reason,record.observed_units]
+          .forEach(value=>td(tr,value));riskTable.appendChild(tr);}
+      get('lot-restriction-results').replaceChildren(riskTable);
+      if(!blocked.length)get('lot-restriction-results').textContent='No restricted observed locations.';
       get('lot-metrics').textContent=`Current ${metrics.current} · Expiring soon ${metrics.expiring_soon} · Expired ${metrics.expired} · Recalled ${metrics.recalled} · Unspecified ${metrics.unknown}`;
       const table=document.createElement('table'); const head=document.createElement('tr');
-      ['Lot','SKU','Status','Expiry','Action'].forEach(label=>{const th=document.createElement('th');th.textContent=label;head.appendChild(th);});table.appendChild(head);
+      ['Lot','SKU','Status','Exposure','Expiry','Action'].forEach(label=>{const th=document.createElement('th');th.textContent=label;head.appendChild(th);});table.appendChild(head);
       for(const lot of lots) {
-        const row=document.createElement('tr');[lot.code,lot.sku,lot.status,lot.expires_on || 'Unknown'].forEach(v=>td(row,v));
+        const row=document.createElement('tr');[lot.code,lot.sku,lot.status,lot.exposure,lot.expires_on || 'Unknown'].forEach(v=>td(row,v));
         const action=document.createElement('td');
         const button=document.createElement('button');button.type='button';button.textContent='Inspect';
         button.addEventListener('click',async()=>{try {const [bins,events]=await Promise.all([api(`/lots/${lot.id}/observations`),api(`/lots/${lot.id}/events`)]);msg(`${lot.code}: ${bins.length} bin observations, ${events.length} events (advisory only)`);}catch(e){msg(e.message);}});
