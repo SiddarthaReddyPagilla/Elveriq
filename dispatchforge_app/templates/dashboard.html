@@ -245,6 +245,7 @@
 <section class="section-view hidden" data-view="lots" id="lot-traceability">
   <div class="section-title"><div><h2>Lot and expiry traceability</h2><p>Advisory physical lot observations and recall review. These records do not move or post stock.</p></div></div>
   <div class="panel"><h3>Expiry exposure</h3><button type="button" class="button button-secondary" id="lot-refresh">Refresh lots</button><div id="lot-metrics" role="status"></div></div>
+  <div class="panel"><h3>Blocked bin locations</h3><p>Observed expired or recalled lot quantities restrict new picks and scan confirmation. Evidence may be stale; not an authoritative lot stock ledger.</p><div id="lot-restriction-summary" role="status"></div><div id="lot-restriction-results" class="table-wrap"></div></div>
   {% if role in ['owner','manager'] %}<form id="lot-create" class="panel order-form"><h3>Register supplier lot</h3><div class="execution-fields">
     <label>SKU<input name="sku" required maxlength="80"></label><label>Batch code<input name="lot_code" required maxlength="80"></label>
     <label>Manufacturer<input name="manufacturer" maxlength="120"></label><label>Expiry date<input type="date" name="expires_on"></label>
