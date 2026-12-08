@@ -79,7 +79,7 @@ def lot_detail(session, bid, lot_id):
     product = session.scalar(select(Product).where(Product.id == lot.product_id,
         Product.business_id == bid))
     return dict(id=lot.id, sku=product.sku, code=lot.lot_code, status=lot.status,
-        manufacturer=lot.manufacturer,
+        exposure=expiry_bucket(lot), manufacturer=lot.manufacturer,
         manufactured_on=lot.manufactured_on.isoformat() if lot.manufactured_on else None,
         expires_on=lot.expires_on.isoformat() if lot.expires_on else None,
         created_at=lot.created_at.isoformat())
