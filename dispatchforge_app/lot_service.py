@@ -251,3 +251,35 @@ def restricted_bin_expr(as_of=None):
             and_(InventoryLot.expires_on.is_not(None),
                  InventoryLot.expires_on <= cutoff)))
         .correlate(BinStock))
+
+
+def restricted_locations(session, bid, warehouse_id=None, limit=100):
+    """Read-only evidence of restricted bin/SKU pairs; observations may be stale."""
+    if warehouse_id is not None and not session.scalar(select(Warehouse.id).where(
+            Warehouse.id == warehouse_id, Warehouse.business_id == bid)):
+        raise DomainError('Warehouse not found', 404)
+    if type(limit) is not int or not 1 <= limit <= 200:
+        raise DomainError('Limit must be between 1 and 200')
+    cutoff = utcnow()
+    q = (select(LotBinObservation, InventoryLot, Product.sku, WarehouseBin.code)
+         .join(InventoryLot, InventoryLot.id == LotBinObservation.lot_id)
+         .join(Product, Product.id == InventoryLot.product_id)
+         .join(WarehouseBin, WarehouseBin.id == LotBinObservation.bin_id)
+         .where(LotBinObservation.business_id == bid,
+                InventoryLot.business_id == bid, Product.business_id == bid,
+                WarehouseBin.business_id == bid,
+                WarehouseBin.warehouse_id == LotBinObservation.warehouse_id,
+                LotBinObservation.quantity > 0,
+                or_(InventoryLot.status == 'recalled',
+                    and_(InventoryLot.expires_on.is_not(None),
+                         InventoryLot.expires_on <= cutoff))))
+    if warehouse_id is not None:
+        q = q.where(LotBinObservation.warehouse_id == warehouse_id)
+    result = []
+    for obs, lot, sku, code in session.execute(q.order_by(LotBinObservation.id.desc()).limit(limit)):
+        result.append(dict(warehouse_id=obs.warehouse_id, bin_id=obs.bin_id,
+            bin_code=code, sku=sku, lot_id=lot.id, lot_code=lot.lot_code,
+            reason='recalled' if lot.status == 'recalled' else 'expired',
+            observed_units=obs.quantity, observed_at=obs.observed_at.isoformat(),
+            expires_on=lot.expires_on.isoformat() if lot.expires_on else None))
+    return result
