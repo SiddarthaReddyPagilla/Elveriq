@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from .errors import DomainError
 from .inventory_service import clean_text, get_stock
 from .warehouse_execution import protected_units_expr
+from .stock_safety import available_to_promise_expr
 from .models import CustomerOrder, OrderLine, OutboundPick, Product, StockLevel, StockMovement, Warehouse
 
 
@@ -40,14 +41,16 @@ def create_order(session: Session, business_id: int, warehouse_id: int, customer
     for sku in sorted(quantities):
         quantity = quantities[sku]
         product, stock = get_stock(session, business_id, warehouse_id, sku)
+        # Quality-held and lot-restricted bin units cannot be promised to customers.
         result = session.execute(
             update(StockLevel).where(StockLevel.id == stock.id,
                                      StockLevel.business_id == business_id,
-                                     StockLevel.on_hand - StockLevel.reserved >= quantity)
+                                     available_to_promise_expr() >= quantity)
             .values(reserved=StockLevel.reserved + quantity)
         )
         if result.rowcount != 1:
-            raise DomainError(f"Insufficient available stock for {sku}", 409)
+            raise DomainError(f"Insufficient available stock for {sku} "
+                              "(quality-held and recalled/expired units are excluded)", 409)
         session.add(OrderLine(business_id=business_id, order_id=order.id,
                               product_id=product.id, quantity=quantity))
         session.add(StockMovement(business_id=business_id, warehouse_id=warehouse_id,
