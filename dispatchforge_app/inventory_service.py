@@ -77,18 +77,26 @@ def apply_stock_delta(session: Session, business_id: int, warehouse_id: int, sku
         raise DomainError("Quantity change must be nonzero and within 1,000,000 units")
     product, stock = get_stock(session, business_id, warehouse_id, sku)
     from .warehouse_execution import protected_units_expr
-    # Conditional update stops reductions from using already-reserved inventory.
+    from .stock_safety import available_to_promise_expr
+    # Conditional update stops reductions from using already-reserved inventory,
+    # bin-placed stock, or the unrestricted units that open reservations rely on
+    # (quality-held / recalled bin units cannot cover them). Receipts always post.
+    guards = [StockLevel.on_hand + change >= StockLevel.reserved,
+              StockLevel.on_hand + change >= 0,
+              StockLevel.on_hand + change >= protected_units_expr()]
+    if change < 0:
+        guards.append(available_to_promise_expr() + change >= 0)
     result = session.execute(
         update(StockLevel).where(
             StockLevel.id == stock.id,
             StockLevel.business_id == business_id,
-            StockLevel.on_hand + change >= StockLevel.reserved,
-            StockLevel.on_hand + change >= 0,
-            StockLevel.on_hand + change >= protected_units_expr(),
+            *guards,
         ).values(on_hand=StockLevel.on_hand + change)
     )
     if result.rowcount != 1:
-        raise DomainError("Insufficient unreserved inventory for this adjustment", 409)
+        raise DomainError("Insufficient unreserved, unrestricted inventory for this adjustment; "
+                          "bin-placed, quality-held and recalled stock must be corrected through "
+                          "bin counts or quality-hold disposal", 409)
     session.add(StockMovement(business_id=business_id, warehouse_id=warehouse_id,
                               product_id=product.id, user_id=user_id, kind=kind,
                               on_hand_delta=change, reserved_delta=0,

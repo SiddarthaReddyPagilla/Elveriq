@@ -3,6 +3,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from .errors import DomainError
 from .warehouse_execution import protected_units_expr
+from .stock_safety import available_to_promise_expr
 from .inventory_service import get_stock
 from .models import CycleCount, Product, StockLevel, StockMovement, Warehouse, utcnow
 
@@ -45,13 +46,16 @@ def post_count(session: Session, business_id: int, count_id: int,
             posted_by=actor_id, posted_at=utcnow()))
     if result.rowcount != 1:
         raise DomainError("Cycle count has already been posted", 409)
+    # A downward count must leave enough unrestricted units for reservations.
+    coverage = ([available_to_promise_expr() + difference >= 0] if difference < 0 else [])
     result = session.execute(update(StockLevel).where(
         StockLevel.id == stock.id, StockLevel.business_id == business_id,
         StockLevel.on_hand == count.expected_on_hand,
         StockLevel.reserved <= counted_on_hand,
-        counted_on_hand >= protected_units_expr()).values(on_hand=counted_on_hand))
+        counted_on_hand >= protected_units_expr(), *coverage).values(on_hand=counted_on_hand))
     if result.rowcount != 1:
-        raise DomainError("Inventory changed or reserved stock exceeds counted stock; recount required", 409)
+        raise DomainError("Inventory changed, or reserved stock exceeds counted unrestricted "
+                          "stock; recount or resolve holds/reservations first", 409)
     session.add(StockMovement(business_id=business_id,
         warehouse_id=count.warehouse_id, product_id=count.product_id,
         user_id=actor_id, kind="cycle_count", on_hand_delta=difference,

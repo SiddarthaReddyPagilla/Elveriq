@@ -1424,3 +1424,13 @@ def quality_hold_release(hold_id: int, payload: QualityReleaseIn, request: Reque
     hold = quality_service.release_hold(session, actor.business_id, hold_id, actor.id, payload.reason)
     session.commit()
     return {'id': hold.id, 'status': hold.status}
+
+
+@router.post('/quality/holds/{hold_id}/dispose')
+def quality_hold_dispose(hold_id: int, payload: QualityReleaseIn, request: Request,
+                         x_csrf_token: str = Header(default=''), session: Session = Depends(get_db)):
+    # Writing off stock changes the ledger: owner-only, like manual adjustments.
+    actor = write_access(request, session, x_csrf_token, owner_only=True)
+    hold = quality_service.dispose_hold(session, actor.business_id, hold_id, actor.id, payload.reason)
+    session.commit()
+    return {'id': hold.id, 'status': hold.status, 'disposed_units': hold.quantity}

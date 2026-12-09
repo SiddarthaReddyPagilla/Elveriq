@@ -11,6 +11,7 @@ from .errors import DomainError
 from .inventory_service import clean_text, get_stock
 from .models import (BinCycleCount, BinStock, Product, StockLevel, StockMovement,
                      Warehouse, WarehouseBin, WarehouseTask, WarehouseTaskEvent, utcnow)
+from .quality_service import held_units
 from .warehouse_execution import (ACTIVE, _bin, _capacity_check, _stock_guard,
                                   protected_units_expr)
 
@@ -107,6 +108,10 @@ def post_bin_count(session: Session, bid: int, count_id: int,
         raise DomainError('Stock changed since the count began; cancel and recount', 409)
     if counted_on_hand < allocated:
         raise DomainError('Counted units cannot be less than stock committed to tasks', 409)
+    # Quarantined units leave inventory only through audited hold disposal.
+    if counted_on_hand < held_units(session, bid, count.bin_id, count.product_id):
+        raise DomainError('Counted units are below quality-held units; dispose of or release '
+                          'the quality hold before reconciling this bin', 409)
     difference = counted_on_hand - old
     if difference > 0:
         if stock.on_hand + difference > 10_000_000:

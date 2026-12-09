@@ -18,7 +18,8 @@ from sqlalchemy.orm import Session
 
 from .errors import DomainError
 from .inventory_service import clean_text, get_stock
-from .models import (BinStock, Product, QualityHold, StockLevel, WarehouseBin, utcnow)
+from .models import (BinStock, Product, QualityHold, StockLevel, StockMovement,
+                     WarehouseBin, utcnow)
 
 KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}\Z")
 
@@ -136,6 +137,49 @@ def release_hold(session: Session, bid: int, hold_id: int, actor_id: int,
             release_reason=reason))
     if result.rowcount != 1:
         raise DomainError('Quality hold is already released', 409)
+    session.refresh(hold)
+    return hold
+
+
+def dispose_hold(session: Session, bid: int, hold_id: int, actor_id: int,
+                 reason: str) -> QualityHold:
+    """Write off held units (scrap/return-to-vendor) without ever making them available.
+
+    Atomically debits the bin and warehouse ledger, closes the hold and records a
+    `quality_disposal` stock movement. Units committed to open tasks or picks
+    must be released first so no planned work is silently invalidated.
+    """
+    reason = _reason(reason, 'Disposal reason')
+    hold = session.scalar(select(QualityHold).where(
+        QualityHold.id == hold_id, QualityHold.business_id == bid))
+    if hold is None:
+        raise DomainError('Quality hold not found', 404)
+    stock = _lock_stock(session, bid, hold.warehouse_id, hold.product_id)
+    session.refresh(hold)
+    if hold.status != 'active':
+        raise DomainError('Quality hold is already released', 409)
+    qty = hold.quantity
+    debited = session.execute(update(BinStock).where(
+        BinStock.business_id == bid, BinStock.warehouse_id == hold.warehouse_id,
+        BinStock.bin_id == hold.bin_id, BinStock.product_id == hold.product_id,
+        BinStock.on_hand - BinStock.allocated >= qty).values(on_hand=BinStock.on_hand - qty))
+    if debited.rowcount != 1:
+        raise DomainError('Held units are committed to open tasks or picks; cancel them first', 409)
+    debited = session.execute(update(StockLevel).where(
+        StockLevel.id == stock.id, StockLevel.business_id == bid,
+        StockLevel.on_hand - qty >= StockLevel.reserved).values(on_hand=StockLevel.on_hand - qty))
+    if debited.rowcount != 1:
+        raise DomainError('Disposal would leave open reservations uncovered; '
+                          'cancel or reduce orders first', 409)
+    session.execute(update(QualityHold).where(QualityHold.id == hold.id).values(
+        status='released', released_by=actor_id, released_at=utcnow(),
+        release_reason=f'Disposed: {reason}'[:250]))
+    code = session.scalar(select(WarehouseBin.code).where(WarehouseBin.id == hold.bin_id))
+    session.add(StockMovement(business_id=bid, warehouse_id=hold.warehouse_id,
+        product_id=hold.product_id, user_id=actor_id, kind='quality_disposal',
+        on_hand_delta=-qty, reserved_delta=0,
+        note=f'Hold #{hold.id} bin {code}: {reason}'[:250]))
+    session.flush()
     session.refresh(hold)
     return hold
 
