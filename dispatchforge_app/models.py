@@ -1,7 +1,7 @@
 """Multi-tenant warehouse data model. All business records carry business_id."""
 from datetime import datetime, timezone
 from sqlalchemy import (
-    CheckConstraint, DateTime, ForeignKey, Integer, String, UniqueConstraint,
+    CheckConstraint, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -587,3 +587,36 @@ class InventoryLotEvent(Base):
     action: Mapped[str] = mapped_column(String(32), nullable=False)
     detail: Mapped[str] = mapped_column(String(250), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class QualityHold(Base):
+    """Quarantine of physical bin/SKU units pending QA disposition.
+
+    A hold never posts stock: it removes units from availability until an
+    authorized, reasoned release. Holds are bin-level, not lot-level.
+    """
+    __tablename__ = 'quality_holds'
+    __table_args__ = (
+        UniqueConstraint('business_id', 'idempotency_key', name='uq_quality_hold_key'),
+        CheckConstraint('quantity > 0', name='quality_hold_qty_positive'),
+        CheckConstraint("status IN ('active','released')", name='quality_hold_status_valid'),
+        CheckConstraint("(status = 'active' AND released_at IS NULL AND released_by IS NULL) OR "
+                        "(status = 'released' AND released_at IS NOT NULL AND released_by IS NOT NULL)",
+                        name='quality_hold_release_consistent'),
+        Index('ix_quality_holds_bin_sku', 'business_id', 'bin_id', 'product_id', 'status'),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey('businesses.id'), nullable=False, index=True)
+    warehouse_id: Mapped[int] = mapped_column(ForeignKey('warehouses.id'), nullable=False)
+    bin_id: Mapped[int] = mapped_column(ForeignKey('warehouse_bins.id'), nullable=False)
+    product_id: Mapped[int] = mapped_column(ForeignKey('products.id'), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(String(250), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default='active', nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_by: Mapped[int] = mapped_column(ForeignKey('users.id'), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    released_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    release_reason: Mapped[str] = mapped_column(String(250), default='', nullable=False)

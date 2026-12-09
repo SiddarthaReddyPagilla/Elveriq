@@ -1378,3 +1378,49 @@ def lot_restricted_locations(request:Request,warehouse_id:int|None=Query(default
 def lot_restriction_summary(request:Request,warehouse_id:int|None=Query(default=None,gt=0),
                             session:Session=Depends(get_db)):
     return lot_service.restriction_summary(session,read_access(request,session,False),warehouse_id)
+
+
+# Quality holds (quarantine): managers/owners place and release; all staff read.
+from . import quality_service
+
+
+class QualityHoldIn(BaseModel):
+    warehouse_id: int = Field(gt=0)
+    bin_id: int = Field(gt=0)
+    sku: str = Field(min_length=1, max_length=80)
+    quantity: int = Field(ge=1, le=1_000_000)
+    reason: str = Field(min_length=8, max_length=250)
+
+
+class QualityReleaseIn(BaseModel):
+    reason: str = Field(min_length=8, max_length=250)
+
+
+@router.get('/quality/holds')
+def quality_holds(request: Request, warehouse_id: int | None = Query(default=None, gt=0),
+                  status: str | None = None, limit: int = Query(default=100, ge=1, le=200),
+                  session: Session = Depends(get_db)):
+    return quality_service.list_holds(session, read_access(request, session, False),
+                                      warehouse_id, status, limit)
+
+
+@router.post('/quality/holds', status_code=201)
+def quality_hold_place(payload: QualityHoldIn, request: Request,
+                       idempotency_key: str = Header(default=''),
+                       x_csrf_token: str = Header(default=''), session: Session = Depends(get_db)):
+    actor = write_access(request, session, x_csrf_token)
+    require_role(actor, {'owner', 'manager'})
+    hold, replayed = quality_service.place_hold(session, actor.business_id, payload.warehouse_id,
+        payload.bin_id, payload.sku, payload.quantity, payload.reason, actor.id, idempotency_key)
+    session.commit()
+    return {'id': hold.id, 'status': hold.status, 'quantity': hold.quantity, 'replayed': replayed}
+
+
+@router.post('/quality/holds/{hold_id}/release')
+def quality_hold_release(hold_id: int, payload: QualityReleaseIn, request: Request,
+                         x_csrf_token: str = Header(default=''), session: Session = Depends(get_db)):
+    actor = write_access(request, session, x_csrf_token)
+    require_role(actor, {'owner', 'manager'})
+    hold = quality_service.release_hold(session, actor.business_id, hold_id, actor.id, payload.reason)
+    session.commit()
+    return {'id': hold.id, 'status': hold.status}
