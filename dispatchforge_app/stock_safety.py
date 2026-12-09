@@ -34,6 +34,11 @@ def _bin_parts(as_of=None):
             case((restricted, 0), else_=capped_held))
 
 
+def bin_restriction_parts(as_of=None):
+    """Public (lot_restricted_units, quality_held_units) per correlated bin row."""
+    return _bin_parts(as_of)
+
+
 def bin_blocked_units_expr(as_of=None):
     restricted_units, held_units = _bin_parts(as_of)
     return restricted_units + held_units

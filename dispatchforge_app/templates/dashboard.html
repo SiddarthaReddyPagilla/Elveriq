@@ -252,6 +252,14 @@
     </div><button type="submit" class="button">Register lot</button></form>{% endif %}
   <div class="panel"><h3>Lot register</h3><div id="lot-results" class="table-wrap"></div></div>
   <p id="lot-feedback" role="status" aria-live="polite"></p>
+  <div class="panel" id="stock-safety"><h3>Stock safety</h3>
+    <p>Ledger quantities (authoritative) with quality-held and lot-restricted units removed from what can be promised, moved, picked or transferred. Observed lot units are advisory evidence only.</p>
+    <button type="button" class="button button-secondary" id="stock-safety-refresh">Refresh stock safety</button>
+    <div id="stock-safety-results" class="table-wrap"></div>
+    <h3>Active quality holds</h3>
+    <div id="quality-hold-results" class="table-wrap"></div>
+    <p id="stock-safety-feedback" role="status" aria-live="polite"></p>
+  </div>
 </section>
     <section class="section-view hidden" data-view="shipping" id="ops-shipping">
       <div class="section-title"><div><h2>Post-dispatch shipment tracking</h2><p>View manually recorded carrier milestones and download verified carton manifests. These milestones are operator-entered, not carrier-confirmed.</p></div></div>
@@ -312,5 +320,5 @@
 </div>
 <meta name="csrf-token" content="{{ csrf }}">
 <script src="/static/app.js" defer></script>
-{% if not is_demo %}<script src="/static/advanced_ops.js" defer></script><script src="/static/integrity_audit.js" defer></script><script src="/static/lots.js" defer></script>{% endif %}
+{% if not is_demo %}<script src="/static/advanced_ops.js" defer></script><script src="/static/integrity_audit.js" defer></script><script src="/static/lots.js" defer></script><script src="/static/stock_safety.js" defer></script>{% endif %}
 {% endblock %}

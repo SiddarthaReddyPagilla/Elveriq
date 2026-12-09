@@ -107,21 +107,29 @@ def apply_stock_delta(session: Session, business_id: int, warehouse_id: int, sku
 
 
 def list_inventory(session: Session, business_id: int) -> list[dict]:
+    """Ledger quantities with available = on_hand - reserved - restricted bin units.
+
+    `available` uses the shared stock_safety definition, so dashboards, low-stock
+    flags and replenishment never count quality-held or recalled/expired stock.
+    """
+    from .stock_safety import warehouse_blocked_units_expr
     statement = (
-        select(Product, Warehouse, StockLevel)
+        select(Product, Warehouse, StockLevel, warehouse_blocked_units_expr().label("blocked"))
         .join(StockLevel, StockLevel.product_id == Product.id)
         .join(Warehouse, Warehouse.id == StockLevel.warehouse_id)
         .where(Product.business_id == business_id, Warehouse.business_id == business_id,
                StockLevel.business_id == business_id)
         .order_by(Product.name, Warehouse.name)
     )
-    return [
-        {"sku": p.sku, "name": p.name, "unit": p.unit, "price_cents": p.price_cents,
-         "reorder_point": p.reorder_point, "warehouse_id": w.id, "warehouse": w.name,
-         "on_hand": s.on_hand, "reserved": s.reserved, "available": s.on_hand - s.reserved,
-         "low_stock": s.on_hand - s.reserved <= p.reorder_point}
-        for p, w, s in session.execute(statement)
-    ]
+    rows = []
+    for p, w, s, blocked in session.execute(statement):
+        available = max(0, s.on_hand - s.reserved - int(blocked or 0))
+        rows.append({"sku": p.sku, "name": p.name, "unit": p.unit, "price_cents": p.price_cents,
+                     "reorder_point": p.reorder_point, "warehouse_id": w.id, "warehouse": w.name,
+                     "on_hand": s.on_hand, "reserved": s.reserved,
+                     "restricted": int(blocked or 0), "available": available,
+                     "low_stock": available <= p.reorder_point})
+    return rows
 
 
 def list_movements(session: Session, business_id: int, limit: int = 40) -> list[dict]:

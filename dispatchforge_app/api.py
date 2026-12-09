@@ -296,6 +296,15 @@ def inventory(request: Request, demo: bool = False, session: Session = Depends(g
     return list_inventory(session, read_access(request, session, demo))
 
 
+@router.get("/inventory/availability")
+def inventory_availability(request: Request, warehouse_id: int | None = Query(default=None, gt=0),
+                           sku: str | None = Query(default=None, max_length=80),
+                           demo: bool = False, session: Session = Depends(get_db)):
+    """Ledger-authoritative availability; observed lot units are reported as advisory."""
+    from .stock_safety import availability
+    return availability(session, read_access(request, session, demo), warehouse_id, sku)
+
+
 @router.post("/stock/receive")
 def receive(payload: StockIn, request: Request,
             x_csrf_token: str = Header(default=""), session: Session = Depends(get_db)):

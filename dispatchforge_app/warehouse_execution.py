@@ -17,7 +17,8 @@ from .errors import DomainError
 from .inventory_service import clean_text, get_stock
 from .models import (BinStock, OutboundPick, Product, StockLevel, User, Warehouse, WarehouseBin,
                      WarehouseTask, WarehouseTaskEvent, utcnow)
-from .stock_safety import bin_confirmable_units_expr, bin_free_units_expr
+from .stock_safety import (bin_confirmable_units_expr, bin_free_units_expr,
+                           bin_restriction_parts)
 
 SOURCE_UNAVAILABLE = ("Not enough free stock in source bin (allocated, quality-held and "
                       "recalled/expired lot units are excluded)")
@@ -100,10 +101,15 @@ def list_bin_stock(session: Session, bid: int, wid: int | None = None) -> list[d
          .where(BinStock.business_id == bid, WarehouseBin.business_id == bid, Product.business_id == bid))
     if wid is not None:
         q = q.where(BinStock.warehouse_id == wid)
+    # Same per-bin definition the movement and pick guards enforce.
+    restricted_units, held_units = bin_restriction_parts()
+    q = q.add_columns(held_units.label("held"), restricted_units.label("restricted"))
     return [{"bin_id": b.bin_id, "warehouse_id": b.warehouse_id, "bin_code": bin_code,
              "sku": sku, "on_hand": b.on_hand, "committed_to_moves": b.allocated,
-             "available": b.on_hand - b.allocated} for b, bin_code, sku in session.execute(
-                 q.order_by(WarehouseBin.code, Product.sku))]
+             "quality_held": int(held or 0), "lot_restricted": bool(restricted),
+             "available": max(0, b.on_hand - b.allocated - int(held or 0) - int(restricted or 0))}
+            for b, bin_code, sku, held, restricted in session.execute(
+                q.order_by(WarehouseBin.code, Product.sku))]
 
 
 def location_summary(session: Session, bid: int, wid: int | None = None) -> list[dict]:
