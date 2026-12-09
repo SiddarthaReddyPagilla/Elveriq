@@ -13,6 +13,9 @@ REQUIRED_TABLES = (
     'inbound_notices', 'inbound_notice_lines', 'inbound_receipts',
     'inbound_notice_events', 'warehouse_exceptions',
     'warehouse_exception_events', 'shipment_tracking_updates',
+    # Lot traceability (20261205) and quality holds (20261208): stock-safety
+    # guards query these tables on every pick, move, transfer and reservation.
+    'inventory_lots', 'lot_bin_observations', 'inventory_lot_events', 'quality_holds',
 )
 
 

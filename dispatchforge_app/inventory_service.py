@@ -77,7 +77,8 @@ def apply_stock_delta(session: Session, business_id: int, warehouse_id: int, sku
         raise DomainError("Quantity change must be nonzero and within 1,000,000 units")
     product, stock = get_stock(session, business_id, warehouse_id, sku)
     from .warehouse_execution import protected_units_expr
-    from .stock_safety import available_to_promise_expr
+    from .stock_safety import available_to_promise_expr, lock_stock_row
+    lock_stock_row(session, stock.id)
     # Conditional update stops reductions from using already-reserved inventory,
     # bin-placed stock, or the unrestricted units that open reservations rely on
     # (quality-held / recalled bin units cannot cover them). Receipts always post.

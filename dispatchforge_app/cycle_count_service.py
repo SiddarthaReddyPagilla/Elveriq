@@ -3,7 +3,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 from .errors import DomainError
 from .warehouse_execution import protected_units_expr
-from .stock_safety import available_to_promise_expr
+from .stock_safety import available_to_promise_expr, lock_stock_row
 from .inventory_service import get_stock
 from .models import CycleCount, Product, StockLevel, StockMovement, Warehouse, utcnow
 
@@ -47,6 +47,7 @@ def post_count(session: Session, business_id: int, count_id: int,
     if result.rowcount != 1:
         raise DomainError("Cycle count has already been posted", 409)
     # A downward count must leave enough unrestricted units for reservations.
+    lock_stock_row(session, stock.id)
     coverage = ([available_to_promise_expr() + difference >= 0] if difference < 0 else [])
     result = session.execute(update(StockLevel).where(
         StockLevel.id == stock.id, StockLevel.business_id == business_id,

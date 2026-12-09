@@ -54,6 +54,18 @@ def bin_confirmable_units_expr(as_of=None):
     return BinStock.on_hand - bin_blocked_units_expr(as_of)
 
 
+def lock_stock_row(session: Session, stock_id: int) -> None:
+    """Take the warehouse/SKU row lock BEFORE a restriction-aware UPDATE.
+
+    Under PostgreSQL READ COMMITTED a conditional UPDATE that blocks on a row
+    lock re-checks only the row itself; its correlated subqueries (holds, lot
+    observations) still use the statement's original snapshot. Locking first in
+    a separate statement makes the following UPDATE see any hold or recall that
+    committed while we waited. Holds, tasks, picks and transfers take this lock.
+    """
+    session.execute(select(StockLevel.id).where(StockLevel.id == stock_id).with_for_update())
+
+
 def _warehouse_sum(expr):
     return (select(func.coalesce(func.sum(expr), 0))
             .where(BinStock.business_id == StockLevel.business_id,

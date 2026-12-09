@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from .errors import DomainError
 from .inventory_service import clean_text, get_stock
 from .warehouse_execution import protected_units_expr
-from .stock_safety import available_to_promise_expr
+from .stock_safety import available_to_promise_expr, lock_stock_row
 from .models import CustomerOrder, OrderLine, OutboundPick, Product, StockLevel, StockMovement, Warehouse
 
 
@@ -42,6 +42,8 @@ def create_order(session: Session, business_id: int, warehouse_id: int, customer
         quantity = quantities[sku]
         product, stock = get_stock(session, business_id, warehouse_id, sku)
         # Quality-held and lot-restricted bin units cannot be promised to customers.
+        # Lock first so a hold committed meanwhile is visible to the guard below.
+        lock_stock_row(session, stock.id)
         result = session.execute(
             update(StockLevel).where(StockLevel.id == stock.id,
                                      StockLevel.business_id == business_id,
