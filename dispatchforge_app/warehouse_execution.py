@@ -17,7 +17,10 @@ from .errors import DomainError
 from .inventory_service import clean_text, get_stock
 from .models import (BinStock, OutboundPick, Product, StockLevel, User, Warehouse, WarehouseBin,
                      WarehouseTask, WarehouseTaskEvent, utcnow)
+from .stock_safety import bin_confirmable_units_expr, bin_free_units_expr
 
+SOURCE_UNAVAILABLE = ("Not enough free stock in source bin (allocated, quality-held and "
+                      "recalled/expired lot units are excluded)")
 CODE = re.compile(r"[A-Z0-9][A-Z0-9_.:/-]{0,63}\Z")
 ACTIVE = ("queued", "assigned", "in_progress")
 KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}\Z")
@@ -256,8 +259,8 @@ def create_task(session: Session, bid: int, wid: int, sku: str, kind: str,
             raise DomainError("Insufficient unlocated stock not already queued for putaway", 409)
     elif not session.scalar(select(BinStock.id).where(BinStock.business_id == bid,
             BinStock.bin_id == from_bin_id, BinStock.product_id == product.id,
-            BinStock.on_hand - BinStock.allocated >= qty)):
-        raise DomainError("Not enough unallocated stock in source bin", 409)
+            bin_free_units_expr() >= qty)):
+        raise DomainError(SOURCE_UNAVAILABLE, 409)
 
     # Unique-key upsert is authoritative across concurrent requests, including
     # requests using the same key for two DIFFERENT product rows.
@@ -282,10 +285,10 @@ def create_task(session: Session, bid: int, wid: int, sku: str, kind: str,
     if kind in ("move", "unlocate"):
         result = session.execute(update(BinStock).where(BinStock.business_id == bid,
             BinStock.warehouse_id == wid, BinStock.bin_id == from_bin_id,
-            BinStock.product_id == product.id, BinStock.on_hand - BinStock.allocated >= qty
+            BinStock.product_id == product.id, bin_free_units_expr() >= qty
             ).values(allocated=BinStock.allocated + qty))
         if result.rowcount != 1:
-            raise DomainError("Not enough unallocated stock in source bin", 409)
+            raise DomainError(SOURCE_UNAVAILABLE, 409)
     _event(session, task, actor_id, "created")
     return task, False
 
@@ -408,15 +411,18 @@ def complete_task(session: Session, bid: int, task_id: int, actor_id: int,
         session.flush()
         raise DomainError("Scan verification failed: check SKU and source/destination bin codes", 409)
     if task.kind in ("move", "unlocate"):
+        # Re-validate restrictions in the same write: a hold, recall or expiry
+        # recorded after planning must stop the physical movement.
         result = session.execute(update(BinStock).where(
             BinStock.business_id == bid, BinStock.bin_id == source.id,
             BinStock.product_id == product.id,
-            BinStock.on_hand >= task.quantity,
+            bin_confirmable_units_expr() >= task.quantity,
             BinStock.allocated >= task.quantity).values(
                 on_hand=BinStock.on_hand - task.quantity,
                 allocated=BinStock.allocated - task.quantity))
         if result.rowcount != 1:
-            raise DomainError("Source bin stock cannot be confirmed", 409)
+            raise DomainError("Source bin stock cannot be confirmed: it may be on quality hold "
+                              "or contain a recalled/expired lot; cancel the task to release it", 409)
     else:
         # Outstanding putaway was reserved at task creation by locking StockLevel.
         # This state transition substitutes quantity for pending work without

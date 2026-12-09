@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from .errors import DomainError
 from .warehouse_execution import protected_units_expr
+from .stock_safety import available_to_promise_expr
 from .models import InventoryTransfer, Product, StockLevel, StockMovement, User, Warehouse
 
 
@@ -128,14 +129,18 @@ def transfer_stock(session: Session, business_id: int, source_id: int,
         session.scalar(select(StockLevel).where(StockLevel.id == stock_id)
                        .with_for_update().execution_options(populate_existing=True))
 
+    # Two guards in the same atomic write:
+    # - protected units: transfers never take bin-placed, pending or staged stock;
+    # - available-to-promise: after the transfer, unrestricted stock must still
+    #   cover open reservations (held/recalled bin units cannot fulfil them).
     source_update = session.execute(update(StockLevel).where(
         StockLevel.id == stock_pairs[source_id],
         StockLevel.business_id == business_id,
-        StockLevel.on_hand - StockLevel.reserved >= quantity,
+        available_to_promise_expr() >= quantity,
         StockLevel.on_hand - quantity >= protected_units_expr(),
     ).values(on_hand=StockLevel.on_hand - quantity))
     if source_update.rowcount != 1:
-        raise DomainError("Not enough unreserved stock to transfer", 409)
+        raise DomainError("Not enough unreserved, unrestricted stock to transfer", 409)
 
     destination_update = session.execute(update(StockLevel).where(
         StockLevel.id == stock_pairs[destination_id],

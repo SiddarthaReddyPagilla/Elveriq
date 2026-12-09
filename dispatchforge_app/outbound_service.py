@@ -109,16 +109,17 @@ def plan_pick(session: Session, bid: int, order_id: int, order_line_id: int,
         if prev is None or prev.request_fingerprint != fingerprint:
             raise DomainError("Idempotency key conflicts with another pick", 409)
         return prev, True
-    from .lot_service import restricted_bin_expr
-    # Conditional write prevents overbooking against warehouse moves and other picks.
+    from .stock_safety import bin_free_units_expr
+    # Conditional write prevents overbooking against warehouse moves and other
+    # picks, and excludes quality-held and recalled/expired-lot bin units.
     result = session.execute(update(BinStock).where(BinStock.business_id == bid,
         BinStock.warehouse_id == order.warehouse_id, BinStock.bin_id == bin_id,
         BinStock.product_id == line.product_id,
-        BinStock.on_hand - BinStock.allocated >= quantity,
-        ~restricted_bin_expr()
+        bin_free_units_expr() >= quantity
     ).values(allocated=BinStock.allocated + quantity))
     if result.rowcount != 1:
-        raise DomainError("Not enough uncommitted stock at the selected bin", 409)
+        raise DomainError("Not enough uncommitted stock at the selected bin "
+                          "(quality-held and recalled/expired lot units are excluded)", 409)
     pick = session.get(OutboundPick, inserted)
     _event(session, pick, actor_id, 'planned', f"Bin {bin_row.code}; {quantity} units")
     session.flush()
@@ -224,14 +225,13 @@ def scan_pick(session: Session, bid: int, pick_id: int, actor_id: int,
         _event(session, pick, actor_id, 'scan_rejected', 'SKU/bin verification mismatch')
         session.flush()
         raise DomainError("Outbound scan verification failed: check SKU and source bin", 409)
-    # Recheck inside the conditional stock write: a lot may have been recalled
-    # or reached its expiration after the pick plan was created.
-    from .lot_service import restricted_bin_expr
+    # Recheck inside the conditional stock write: a lot may have been recalled,
+    # reached its expiration, or been quality-held after the pick was planned.
+    from .stock_safety import bin_confirmable_units_expr
     result = session.execute(update(BinStock).where(
         BinStock.business_id == bid, BinStock.warehouse_id == pick.warehouse_id,
         BinStock.bin_id == pick.bin_id, BinStock.product_id == pick.product_id,
-        BinStock.on_hand >= pick.quantity, BinStock.allocated >= pick.quantity,
-        ~restricted_bin_expr()
+        bin_confirmable_units_expr() >= pick.quantity, BinStock.allocated >= pick.quantity
     ).values(on_hand=BinStock.on_hand - pick.quantity,
              allocated=BinStock.allocated - pick.quantity))
     if result.rowcount != 1:
