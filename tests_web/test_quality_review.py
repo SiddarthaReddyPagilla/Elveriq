@@ -129,3 +129,15 @@ def test_bin_eligibility(client):
         db.commit()
     assert client.get(url).json() == []
     assert client.get('/api/locations/stock').json()[0]['available'] == 0
+
+
+def test_no_unknown_increases(client):
+    from tests_web.test_returns import create_fulfilled
+    h = register(client)
+    order = create_fulfilled(client, h)
+    wid = client.get('/api/warehouses').json()[0]['id']
+    assert client.post('/api/returns', headers=h, json=dict(order_id=order, sku='RETURN-1',
+        quantity=1, reference='R1', reason='Damaged', inspected_saleable=False)).status_code == 409
+    assert client.post('/api/stock/adjust', headers=h, json=dict(warehouse_id=wid,
+        sku='RETURN-1', delta=5, note='Unknown')).status_code == 409
+    assert client.get('/api/inventory').json()[0]['on_hand'] == 13

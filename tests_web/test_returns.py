@@ -24,7 +24,7 @@ def create_fulfilled(c,h):
 
 def return_order(c,h,order,qty=3,ref='RET-1'):
     return c.post('/api/returns',headers=h,json={'order_id':order,
-        'sku':'RETURN-1','quantity':qty,'reference':ref,'reason':'Unopened product'})
+        'sku':'RETURN-1','quantity':qty,'reference':ref,'reason':'Unopened product','inspected_saleable':True})
 
 
 def test_return_restock_and_duplicate_reference(client):

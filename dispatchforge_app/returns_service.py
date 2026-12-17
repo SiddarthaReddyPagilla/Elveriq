@@ -11,7 +11,7 @@ from .models import CustomerOrder, OrderLine, Product, ReturnReceipt
 
 def restock_return(session: Session, business_id: int, order_id: int,
                    sku: str, quantity: int, reference: str,
-                   actor_id: int, reason: str = "") -> ReturnReceipt:
+                   actor_id: int, reason: str = "", *, inspected_saleable: bool = False) -> ReturnReceipt:
     reference = clean_text(reference, "Return reference", 100)
     if type(quantity) is not int or not 1 <= quantity <= 1_000_000:
         raise DomainError("Return quantity must be between 1 and 1,000,000")
@@ -44,9 +44,10 @@ def restock_return(session: Session, business_id: int, order_id: int,
         ReturnReceipt.product_id == product.id)) or 0
     if returned + quantity > line.quantity:
         raise DomainError("Return exceeds quantity originally fulfilled", 409)
-    # This endpoint assumes physical receipt and inspection have occurred.
+    if inspected_saleable is not True or not reason.strip():
+        raise DomainError('Segregate uninspected or damaged returns pending inspection', 409)
     apply_stock_delta(session, business_id, order.warehouse_id, product.sku,
-                      quantity, "customer_return", f"Return {reference}: {reason}"[:250], actor_id)
+                      quantity, "customer_return", f"Inspected saleable return {reference}: {reason}"[:250], actor_id)
     receipt = ReturnReceipt(business_id=business_id, customer_order_id=order.id,
         warehouse_id=order.warehouse_id, product_id=product.id,
         quantity=quantity, reference=reference, reason=reason.strip(), user_id=actor_id)

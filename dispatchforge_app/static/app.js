@@ -310,7 +310,8 @@
       'change', refreshBinCountOptions);
     submit('return-form', '/returns', d => ({order_id: Number(d.get('order_id')),
       sku: d.get('sku'), quantity: Number(d.get('quantity')),
-      reference: d.get('reference'), reason: d.get('reason')}));
+      reference: d.get('reference'), reason: d.get('reason'),
+      inspected_saleable: d.has('inspected_saleable')}));
     submit('order-form', '/orders', d => ({warehouse_id: Number(d.get('warehouse_id')),
       customer_name: d.get('customer_name'), due_date: d.get('due_date'),
       items: [{sku: d.get('sku'), quantity: Number(d.get('quantity'))}]}));

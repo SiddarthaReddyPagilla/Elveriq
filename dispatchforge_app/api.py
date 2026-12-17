@@ -97,6 +97,7 @@ class StockIn(BaseModel):
 
 
 class AdjustIn(BaseModel):
+    inspected_saleable: bool = Field(default=False, strict=True)
     warehouse_id: int
     sku: str
     delta: int = Field(ge=-1_000_000, le=1_000_000)
@@ -118,6 +119,7 @@ class StaffRoleIn(BaseModel):
 
 
 class ReturnIn(BaseModel):
+    inspected_saleable: bool = Field(strict=True)
     order_id: int
     sku: str = Field(min_length=1, max_length=80)
     quantity: int = Field(ge=1, le=1_000_000)
@@ -319,8 +321,13 @@ def receive(payload: StockIn, request: Request,
 def adjust(payload: AdjustIn, request: Request,
            x_csrf_token: str = Header(default=""), session: Session = Depends(get_db)):
     actor = write_access(request, session, x_csrf_token, owner_only=True)
+    note = payload.note
+    if payload.delta > 0:
+        if not payload.inspected_saleable or not note.strip():
+            raise DomainError('Positive adjustment requires inspection and a reason', 409)
+        note = 'Inspected saleable: ' + note.strip()
     stock = apply_stock_delta(session, actor.business_id, payload.warehouse_id,
-                              payload.sku, payload.delta, "adjust", payload.note, actor.id)
+                              payload.sku, payload.delta, "adjust", note, actor.id)
     session.commit()
     return {"on_hand": stock.on_hand, "reserved": stock.reserved}
 
@@ -399,7 +406,8 @@ def record_return(payload: ReturnIn, request: Request,
                   session: Session = Depends(get_db)):
     actor = write_access(request, session, x_csrf_token)
     receipt = restock_return(session, actor.business_id, payload.order_id,
-        payload.sku, payload.quantity, payload.reference, actor.id, payload.reason)
+        payload.sku, payload.quantity, payload.reference, actor.id, payload.reason,
+        inspected_saleable=payload.inspected_saleable)
     session.commit()
     return {"id": receipt.id, "reference": receipt.reference, "quantity": receipt.quantity}
 

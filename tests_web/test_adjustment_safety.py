@@ -9,7 +9,7 @@ from tests_web.test_warehouse_execution import client, endpoint, task  # noqa: F
 
 def adjust(client, h, wid, delta):
     return client.post('/api/stock/adjust', headers=h, json={
-        'warehouse_id': wid, 'sku': 'PRODUCT-1', 'delta': delta, 'note': 'Damaged in aisle'})
+        'warehouse_id': wid, 'sku': 'PRODUCT-1', 'delta': delta, 'note': 'Verified count', 'inspected_saleable': delta > 0})
 
 
 def ledger(client, wid, bin_id):
