@@ -427,6 +427,8 @@ def complete_task(session: Session, bid: int, task_id: int, actor_id: int,
         # Route commits this event separately on validation failure; no stock changes.
         session.flush()
         raise DomainError("Scan verification failed: check SKU and source/destination bin codes", 409)
+    if dest:
+        _check_destination(session, bid, task.warehouse_id, dest.id, product.id)
     if task.kind in ("move", "unlocate"):
         # Re-validate restrictions in the same write: a hold, recall or expiry
         # recorded after planning must stop the physical movement.

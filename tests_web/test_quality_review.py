@@ -104,3 +104,14 @@ def test_unsafe_destination(client):
     release(client, h, hid)
     lot(client, h, wid, src)
     assert task(client, h, wid, src, 2).status_code == 409
+
+
+def test_late_destination(client):
+    from tests_web.test_warehouse_execution import task, complete
+    from tests_web.test_movement_transfer_safety import start, bin_row
+    h, wid, src = placed(client)
+    tid = task(client, h, wid, src, 2).json()['id']
+    start(client, h, tid)
+    hold(client, h, wid, src, 1)
+    assert complete(client, h, tid).status_code == 409
+    assert bin_row(client, src) == (10, 0)
