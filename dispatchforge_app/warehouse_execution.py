@@ -191,6 +191,16 @@ def _inbound_to_bin(session: Session, bid: int, bin_id: int) -> int:
         WarehouseTask.status.in_(ACTIVE)))
 
 
+def _check_destination(session, bid, wid, bin_id, pid):
+    from .lot_service import restricted_bin_expr
+    from .quality_service import held_units
+    unsafe = session.scalar(select(BinStock.id).where(BinStock.business_id == bid,
+        BinStock.warehouse_id == wid, BinStock.bin_id == bin_id,
+        BinStock.product_id == pid, restricted_bin_expr()))
+    if unsafe or held_units(session, bid, bin_id, pid):
+        raise DomainError('Destination SKU is under quality hold or lot restriction', 409)
+
+
 def _capacity_check(session: Session, bid: int, destination: WarehouseBin, qty: int):
     if destination.capacity_units is None:
         return
@@ -259,6 +269,7 @@ def create_task(session: Session, bid: int, wid: int, sku: str, kind: str,
     if destination:
         # Serialize capacity across SKU rows using the destination bin lock.
         session.scalar(select(WarehouseBin).where(WarehouseBin.id == destination.id).with_for_update())
+        _check_destination(session, bid, wid, destination.id, product.id)
         _capacity_check(session, bid, destination, qty)
     if kind == "putaway":
         if stock.on_hand - _total_placed(session, bid, wid, product.id) - _pending_putaway(session, bid, wid, product.id) - _staged_outbound(session, bid, wid, product.id) < qty:

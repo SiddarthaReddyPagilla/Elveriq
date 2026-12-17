@@ -93,3 +93,14 @@ def test_scan_audit(client):
     with client.test_db.SessionLocal() as db:
         assert db.scalar(select(OutboundPickEvent.id).where(
             OutboundPickEvent.pick_id == pid, OutboundPickEvent.action == 'stock_rejected'))
+
+
+def test_unsafe_destination(client):
+    from tests_web.test_warehouse_execution import task
+    from tests_web.test_stock_availability import lot
+    h, wid, src = placed(client)
+    hid = hold(client, h, wid, src, 1).json()['id']
+    assert task(client, h, wid, src, 2).status_code == 409
+    release(client, h, hid)
+    lot(client, h, wid, src)
+    assert task(client, h, wid, src, 2).status_code == 409
