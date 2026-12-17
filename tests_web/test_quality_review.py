@@ -53,3 +53,12 @@ def test_release_retries(client):
     assert release(client, h, hid).status_code == 200
     assert release(client, h, hid).status_code == 200
     assert release(client, h, hid, 'Different review').status_code == 409
+
+
+def test_timeline(client):
+    h, wid, src = placed(client)
+    hid = hold(client, h, wid, src, 2).json()['id']
+    path = f'/api/quality/holds/{hid}/events'
+    assert [e['kind'] for e in client.get(path).json()] == ['placed']
+    register(client, 'Another business', 'elsewhere@example.com')
+    assert client.get(path).status_code == 404

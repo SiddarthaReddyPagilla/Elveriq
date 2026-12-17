@@ -1444,3 +1444,8 @@ def quality_hold_dispose(hold_id: int, payload: QualityReleaseIn, request: Reque
     hold = quality_service.dispose_hold(session, actor.business_id, hold_id, actor.id, payload.reason)
     session.commit()
     return {'id': hold.id, 'status': hold.status, 'disposed_units': hold.quantity}
+
+
+@router.get('/quality/holds/{hold_id}/events')
+def quality_events(hold_id: int, request: Request, session: Session = Depends(get_db)):
+    return quality_service.history(session, read_access(request, session, False), hold_id)

@@ -248,3 +248,13 @@ def list_holds(session: Session, bid: int, wid: int | None = None,
         q = q.where(QualityHold.status == status)
     rows = session.execute(q.order_by(QualityHold.id.desc()).limit(min(200, max(1, limit))))
     return [hold_detail(h, sku, code) for h, sku, code in rows]
+
+
+def history(session, bid, hold_id):
+    events = session.scalars(select(QualityHoldEvent).join(QualityHold).where(
+        QualityHoldEvent.business_id == bid, QualityHold.business_id == bid,
+        QualityHold.id == hold_id).order_by(QualityHoldEvent.id)).all()
+    if not events:
+        raise DomainError('Quality history not found', 404)
+    return [dict(kind=e.kind, actor_id=e.actor_id, reason=e.reason,
+                 occurred_at=e.occurred_at.isoformat()) for e in events]
