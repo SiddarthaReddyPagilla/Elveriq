@@ -636,9 +636,11 @@ def locations(request: Request, warehouse_id: int | None = Query(default=None, g
 
 
 @router.get("/locations/stock")
-def location_stock(request: Request, warehouse_id: int | None = Query(default=None, gt=0),
+def location_stock(request: Request, bin_id: int | None = Query(default=None, gt=0),
+                   sku: str | None = None, eligible_only: bool = False, warehouse_id: int | None = Query(default=None, gt=0),
                    demo: bool = False, session: Session = Depends(get_db)):
-    return list_bin_stock(session, read_access(request, session, demo), warehouse_id)
+    return list_bin_stock(session, read_access(request, session, demo), warehouse_id,
+                          bin_id, sku, eligible_only)
 
 
 @router.get("/locations/reconciliation")

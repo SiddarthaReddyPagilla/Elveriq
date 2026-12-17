@@ -94,21 +94,30 @@ def list_bins(session: Session, bid: int, wid: int | None = None) -> list[dict]:
              "active": b.active} for b, name in rows]
 
 
-def list_bin_stock(session: Session, bid: int, wid: int | None = None) -> list[dict]:
+def list_bin_stock(session: Session, bid: int, wid: int | None = None,
+                   bin_id=None, sku=None, eligible_only=False) -> list[dict]:
     q = (select(BinStock, WarehouseBin.code, Product.sku)
          .join(WarehouseBin, WarehouseBin.id == BinStock.bin_id)
          .join(Product, Product.id == BinStock.product_id)
          .where(BinStock.business_id == bid, WarehouseBin.business_id == bid, Product.business_id == bid))
     if wid is not None:
         q = q.where(BinStock.warehouse_id == wid)
+    q = q.where(WarehouseBin.warehouse_id == BinStock.warehouse_id)
+    if bin_id is not None:
+        q = q.where(BinStock.bin_id == bin_id)
+    if sku:
+        q = q.where(Product.sku == sku.strip().upper())
+    if eligible_only:
+        q = q.where(WarehouseBin.active.is_(True), bin_free_units_expr() > 0)
+    q = q.add_columns(WarehouseBin.active)
     # Same per-bin definition the movement and pick guards enforce.
     restricted_units, held_units = bin_restriction_parts()
     q = q.add_columns(held_units.label("held"), restricted_units.label("restricted"))
     return [{"bin_id": b.bin_id, "warehouse_id": b.warehouse_id, "bin_code": bin_code,
              "sku": sku, "on_hand": b.on_hand, "committed_to_moves": b.allocated,
              "quality_held": int(held or 0), "lot_restricted": bool(restricted),
-             "available": max(0, b.on_hand - b.allocated - int(held or 0) - int(restricted or 0))}
-            for b, bin_code, sku, held, restricted in session.execute(
+             "active": active, "available": 0 if not active else max(0, b.on_hand - b.allocated - int(held or 0) - int(restricted or 0))}
+            for b, bin_code, sku, active, held, restricted in session.execute(
                 q.order_by(WarehouseBin.code, Product.sku))]
 
 

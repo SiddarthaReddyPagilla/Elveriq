@@ -115,3 +115,17 @@ def test_late_destination(client):
     hold(client, h, wid, src, 1)
     assert complete(client, h, tid).status_code == 409
     assert bin_row(client, src) == (10, 0)
+
+
+def test_bin_eligibility(client):
+    from dispatchforge_app.models import WarehouseBin
+    h, wid, src = placed(client)
+    url = f'/api/locations/stock?eligible_only=true&bin_id={src}&sku=product-1'
+    assert client.get(url).json()[0]['available'] == 10
+    hold(client, h, wid, src, 4)
+    assert client.get(url).json()[0]['available'] == 6
+    with client.test_db.SessionLocal() as db:
+        db.get(WarehouseBin, src).active = False
+        db.commit()
+    assert client.get(url).json() == []
+    assert client.get('/api/locations/stock').json()[0]['available'] == 0
