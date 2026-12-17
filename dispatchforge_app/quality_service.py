@@ -234,7 +234,8 @@ def hold_detail(hold: QualityHold, sku: str, bin_code: str) -> dict:
 
 
 def list_holds(session: Session, bid: int, wid: int | None = None,
-               status: str | None = None, limit: int = 100) -> list[dict]:
+               status: str | None = None, limit: int = 100, before: int | None = None,
+               sku: str | None = None) -> list[dict]:
     if status not in (None, 'active', 'released'):
         raise DomainError('Invalid hold status')
     q = (select(QualityHold, Product.sku, WarehouseBin.code)
@@ -246,6 +247,10 @@ def list_holds(session: Session, bid: int, wid: int | None = None,
         q = q.where(QualityHold.warehouse_id == wid)
     if status is not None:
         q = q.where(QualityHold.status == status)
+    if before is not None:
+        q = q.where(QualityHold.id < before)
+    if sku:
+        q = q.where(Product.sku == sku.strip().upper())
     rows = session.execute(q.order_by(QualityHold.id.desc()).limit(min(200, max(1, limit))))
     return [hold_detail(h, sku, code) for h, sku, code in rows]
 

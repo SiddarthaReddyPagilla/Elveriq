@@ -62,3 +62,12 @@ def test_timeline(client):
     assert [e['kind'] for e in client.get(path).json()] == ['placed']
     register(client, 'Another business', 'elsewhere@example.com')
     assert client.get(path).status_code == 404
+
+
+def test_review_paging(client):
+    h, wid, src = placed(client)
+    ids = [hold(client, h, wid, src, 1, key=f'page-key-{i}').json()['id'] for i in range(3)]
+    url = '/api/quality/holds?limit=1&sku=product-1'
+    assert client.get(url).json()[0]['id'] == ids[2]
+    assert client.get(url + f'&before={ids[2]}').json()[0]['id'] == ids[1]
+    assert client.get('/api/quality/holds?sku=other').json() == []

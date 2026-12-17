@@ -1406,11 +1406,12 @@ class QualityReleaseIn(BaseModel):
 
 
 @router.get('/quality/holds')
-def quality_holds(request: Request, warehouse_id: int | None = Query(default=None, gt=0),
+def quality_holds(request: Request, before: int | None = Query(default=None, gt=0),
+                  sku: str | None = Query(default=None, max_length=80), warehouse_id: int | None = Query(default=None, gt=0),
                   status: str | None = None, limit: int = Query(default=100, ge=1, le=200),
                   session: Session = Depends(get_db)):
     return quality_service.list_holds(session, read_access(request, session, False),
-                                      warehouse_id, status, limit)
+                                      warehouse_id, status, limit, before, sku)
 
 
 @router.post('/quality/holds', status_code=201)
