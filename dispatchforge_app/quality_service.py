@@ -145,7 +145,7 @@ def _verify_balance(session, hold):
 
 
 def release_hold(session: Session, bid: int, hold_id: int, actor_id: int,
-                 reason: str) -> QualityHold:
+                 reason: str, retry_key: str | None = None) -> QualityHold:
     """Release an active hold after QA disposition; reason is audited."""
     _authorize(session, bid, actor_id)
     reason = _reason(reason, 'Release reason')
@@ -155,6 +155,16 @@ def release_hold(session: Session, bid: int, hold_id: int, actor_id: int,
         raise DomainError('Quality hold not found', 404)
     _lock_stock(session, bid, hold.warehouse_id, hold.product_id)
     session.refresh(hold)
+    if retry_key is not None:
+        if not KEY.fullmatch(retry_key):
+            raise DomainError('Invalid release key')
+        if hold.status == 'released':
+            previous = session.scalar(select(QualityHoldEvent).where(
+                QualityHoldEvent.business_id == bid, QualityHoldEvent.hold_id == hold.id,
+                QualityHoldEvent.kind == 'released', QualityHoldEvent.retry_key == retry_key))
+            if previous and previous.actor_id == actor_id and previous.reason == reason:
+                return hold
+            raise DomainError('Conflicting release request', 409)
     _verify_balance(session, hold)
     result = session.execute(update(QualityHold).where(
         QualityHold.id == hold_id, QualityHold.business_id == bid,
@@ -164,7 +174,7 @@ def release_hold(session: Session, bid: int, hold_id: int, actor_id: int,
     if result.rowcount != 1:
         raise DomainError('Quality hold is already released', 409)
     session.refresh(hold)
-    _record(session, hold, actor_id, 'released', reason)
+    _record(session, hold, actor_id, 'released', reason, retry_key)
     return hold
 
 

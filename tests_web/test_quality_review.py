@@ -44,3 +44,12 @@ def test_event_creation(client):
     with client.test_db.SessionLocal() as db:
         assert db.scalars(select(QualityHoldEvent.kind).order_by(QualityHoldEvent.id)).all() == [
             'placed', 'released']
+
+
+def test_release_retries(client):
+    h, wid, src = placed(client)
+    hid = hold(client, h, wid, src, 2).json()['id']
+    h['Idempotency-Key'] = 'review-release-01'
+    assert release(client, h, hid).status_code == 200
+    assert release(client, h, hid).status_code == 200
+    assert release(client, h, hid, 'Different review').status_code == 409

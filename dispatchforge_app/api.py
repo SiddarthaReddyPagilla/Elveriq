@@ -1427,10 +1427,11 @@ def quality_hold_place(payload: QualityHoldIn, request: Request,
 
 @router.post('/quality/holds/{hold_id}/release')
 def quality_hold_release(hold_id: int, payload: QualityReleaseIn, request: Request,
+                         idempotency_key: str | None = Header(default=None),
                          x_csrf_token: str = Header(default=''), session: Session = Depends(get_db)):
     actor = write_access(request, session, x_csrf_token)
     require_role(actor, {'owner', 'manager'})
-    hold = quality_service.release_hold(session, actor.business_id, hold_id, actor.id, payload.reason)
+    hold = quality_service.release_hold(session, actor.business_id, hold_id, actor.id, payload.reason, idempotency_key)
     session.commit()
     return {'id': hold.id, 'status': hold.status}
 
