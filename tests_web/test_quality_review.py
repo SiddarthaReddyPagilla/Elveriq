@@ -165,3 +165,13 @@ def test_queue_export(client):
         db.scalar(select(User).where(User.email == 'owner@example.com')).role = 'staff'
         db.commit()
     assert client.get(url).status_code == 403
+
+
+def test_manager_controls(client):
+    register(client)
+    assert 'id="quality-create"' in client.get('/app').text
+    with client.test_db.SessionLocal() as db:
+        db.scalar(select(User).where(User.email == 'owner@example.com')).role = 'staff'
+        db.commit()
+    html = client.get('/app').text
+    assert 'id="quality-release"' not in html and 'id="quality-hold-results"' in html

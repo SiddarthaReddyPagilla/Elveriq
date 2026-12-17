@@ -257,6 +257,21 @@
     <button type="button" class="button button-secondary" id="stock-safety-refresh">Refresh stock safety</button>
     <div id="stock-safety-results" class="table-wrap"></div>
     <h3>Active quality holds</h3>
+    {% if not is_demo and role in ['owner', 'manager'] %}
+    <form id="quality-create" class="order-form">
+      <label>Warehouse · bin · SKU<select name="location" required></select></label>
+      <label>Units<input name="quantity" type="number" min="1" max="1000000" required></label>
+      <label>Hold reason<input name="reason" minlength="8" maxlength="250" required></label>
+      <button class="button" type="submit">Place hold</button>
+    </form>
+    <form id="quality-release" class="order-form">
+      <label>Review hold<select name="hold" required></select></label>
+      <label>Release findings<input name="reason" minlength="8" maxlength="250" required></label>
+      <button type="submit" class="button">Review and release</button>
+    </form>
+    <a id="quality-export" href="/api/quality/exceptions.csv">Export active holds</a>
+    {% endif %}
+    <p role="alert" id="quality-message"></p>
     <div id="quality-hold-results" class="table-wrap"></div>
     <p id="stock-safety-feedback" role="status" aria-live="polite"></p>
   </div>
