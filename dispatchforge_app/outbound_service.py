@@ -235,6 +235,8 @@ def scan_pick(session: Session, bid: int, pick_id: int, actor_id: int,
     ).values(on_hand=BinStock.on_hand - pick.quantity,
              allocated=BinStock.allocated - pick.quantity))
     if result.rowcount != 1:
+        _event(session, pick, actor_id, 'stock_rejected', 'Insufficient unrestricted bin stock')
+        session.flush()
         raise DomainError("Planned bin stock is no longer available", 409)
     pick.status = 'picked'
     pick.picked_by = actor_id

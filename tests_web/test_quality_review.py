@@ -81,3 +81,15 @@ def test_lot_transitions(client):
     assert client.post(f'/api/lots/{lid}/recall', headers=h,
                        json={'reason': 'Vendor recall notice'}).status_code == 200
     assert row(client, wid)['blocked'] == 10
+
+
+def test_scan_audit(client):
+    from tests_web.test_outbound_execution import ready, plan, picked
+    from dispatchforge_app.models import OutboundPickEvent
+    h, wid, src, order, line = ready(client)
+    pid = plan(client, h, order, line, src, quantity=4).json()['id']
+    hold(client, h, wid, src, 20)
+    assert picked(client, h, pid).status_code == 409
+    with client.test_db.SessionLocal() as db:
+        assert db.scalar(select(OutboundPickEvent.id).where(
+            OutboundPickEvent.pick_id == pid, OutboundPickEvent.action == 'stock_rejected'))

@@ -815,7 +815,8 @@ def outbound_scan(pick_id: int, payload: OutboundScanIn, request: Request,
         pick, replayed = scan_pick(session, actor.business_id, pick_id,
             actor.id, payload.scan_sku, payload.scan_bin)
     except DomainError as error:
-        if error.message.startswith("Outbound scan verification failed"):
+        if (error.message.startswith("Outbound scan verification failed") or
+                error.message == "Planned bin stock is no longer available"):
             session.commit()  # Failed scan audit, never a stock movement.
         raise
     session.commit()
