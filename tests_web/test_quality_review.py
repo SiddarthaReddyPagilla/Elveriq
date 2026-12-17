@@ -9,3 +9,17 @@ def test_strict_units(client):
     for bad in (True, '1', 1.5):
         assert hold(client, h, wid, src, bad).status_code == 422
     assert client.get('/api/quality/holds').json() == []
+
+
+def test_service_permissions(client):
+    import pytest
+    from dispatchforge_app.errors import DomainError
+    from dispatchforge_app.quality_service import place_hold
+    h, wid, src = placed(client)
+    with client.test_db.SessionLocal() as db:
+        user = db.scalar(select(User).where(User.email == 'owner@example.com'))
+        user.role = 'staff'
+        db.flush()
+        with pytest.raises(DomainError, match='permissions'):
+            place_hold(db, user.business_id, wid, src, 'PRODUCT-1', 1,
+                       'Damaged packaging', user.id, 'quality-key-0001')

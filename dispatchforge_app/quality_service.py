@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from .errors import DomainError
 from .inventory_service import clean_text, get_stock
 from .models import (BinStock, Product, QualityHold, StockLevel, StockMovement,
-                     WarehouseBin, utcnow)
+                     User, WarehouseBin, utcnow)
 
 KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}\Z")
 
@@ -41,6 +41,12 @@ def held_units(session: Session, bid: int, bin_id: int, product_id: int) -> int:
     return int(session.scalar(select(func.coalesce(func.sum(QualityHold.quantity), 0)).where(
         QualityHold.business_id == bid, QualityHold.bin_id == bin_id,
         QualityHold.product_id == product_id, QualityHold.status == 'active')) or 0)
+
+
+def _authorize(session, bid, actor_id, *, disposal=False):
+    role = session.scalar(select(User.role).where(User.business_id == bid, User.id == actor_id))
+    if role != 'owner' and (disposal or role != 'manager'):
+        raise DomainError('Insufficient quality permissions', 403)
 
 
 def _reason(value: str, label: str) -> str:
@@ -75,6 +81,7 @@ def place_hold(session: Session, bid: int, wid: int, bin_id: int, sku: str,
                quantity: int, reason: str, actor_id: int,
                idempotency_key: str | None) -> tuple[QualityHold, bool]:
     """Quarantine units in a bin. Returns (hold, replayed)."""
+    _authorize(session, bid, actor_id)
     if type(quantity) is not int or not 1 <= quantity <= 1_000_000:
         raise DomainError('Hold quantity must be between 1 and 1,000,000')
     if not isinstance(idempotency_key, str) or not KEY.fullmatch(idempotency_key):
@@ -124,6 +131,7 @@ def place_hold(session: Session, bid: int, wid: int, bin_id: int, sku: str,
 def release_hold(session: Session, bid: int, hold_id: int, actor_id: int,
                  reason: str) -> QualityHold:
     """Release an active hold after QA disposition; reason is audited."""
+    _authorize(session, bid, actor_id)
     reason = _reason(reason, 'Release reason')
     hold = session.scalar(select(QualityHold).where(
         QualityHold.id == hold_id, QualityHold.business_id == bid))
@@ -149,6 +157,7 @@ def dispose_hold(session: Session, bid: int, hold_id: int, actor_id: int,
     `quality_disposal` stock movement. Units committed to open tasks or picks
     must be released first so no planned work is silently invalidated.
     """
+    _authorize(session, bid, actor_id, disposal=True)
     reason = _reason(reason, 'Disposal reason')
     hold = session.scalar(select(QualityHold).where(
         QualityHold.id == hold_id, QualityHold.business_id == bid))
