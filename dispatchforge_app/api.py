@@ -1418,12 +1418,12 @@ class QualityReleaseIn(BaseModel):
 
 
 @router.get('/quality/holds')
-def quality_holds(request: Request, before: int | None = Query(default=None, gt=0),
+def quality_holds(request: Request, min_hours: int = Query(default=0, ge=0, le=87600), before: int | None = Query(default=None, gt=0),
                   sku: str | None = Query(default=None, max_length=80), warehouse_id: int | None = Query(default=None, gt=0),
                   status: str | None = None, limit: int = Query(default=100, ge=1, le=200),
                   session: Session = Depends(get_db)):
     return quality_service.list_holds(session, read_access(request, session, False),
-                                      warehouse_id, status, limit, before, sku)
+                                      warehouse_id, status, limit, before, sku, min_hours)
 
 
 @router.post('/quality/holds', status_code=201)
@@ -1462,3 +1462,28 @@ def quality_hold_dispose(hold_id: int, payload: QualityReleaseIn, request: Reque
 @router.get('/quality/holds/{hold_id}/events')
 def quality_events(hold_id: int, request: Request, session: Session = Depends(get_db)):
     return quality_service.history(session, read_access(request, session, False), hold_id)
+
+
+@router.get('/quality/exceptions.csv')
+def export_quality(request: Request, warehouse_id: int | None = Query(default=None, gt=0),
+                   min_hours: int = Query(default=0, ge=0, le=87600),
+                   session: Session = Depends(get_db)):
+    actor = actor_from_session(session, request.session)
+    require_role(actor, {'owner', 'manager'})
+    output = io.StringIO()
+    writer = csv.writer(output, quoting=csv.QUOTE_ALL)
+    keys = ('id', 'warehouse_id', 'bin_code', 'sku', 'quantity', 'age_hours', 'reason')
+    writer.writerow(keys)
+    before = None
+    while True:
+        page = quality_service.list_holds(session, actor.business_id, warehouse_id,
+            'active', 200, before, min_hours=min_hours)
+        for row in page:
+            writer.writerow("'" + v if isinstance(v, str) and v.lstrip().startswith(
+                ('=', '+', '-', '@')) else v for v in (row[k] for k in keys))
+        if len(page) < 200:
+            break
+        before = page[-1]['id']
+    return Response(output.getvalue(), media_type='text/csv', headers={
+        'Content-Disposition': 'attachment; filename="quality-exceptions.csv"',
+        'Cache-Control': 'no-store'})

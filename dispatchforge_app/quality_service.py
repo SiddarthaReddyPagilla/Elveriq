@@ -11,6 +11,8 @@ import hashlib
 import json
 import re
 
+from datetime import timedelta, timezone
+
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -228,6 +230,8 @@ def hold_detail(hold: QualityHold, sku: str, bin_code: str) -> dict:
             'bin_code': bin_code, 'sku': sku, 'quantity': hold.quantity,
             'reason': hold.reason, 'status': hold.status, 'created_by': hold.created_by,
             'created_at': hold.created_at.isoformat(),
+            'age_hours': max(0, int((utcnow() - hold.created_at.replace(
+                tzinfo=timezone.utc)).total_seconds() // 3600)),
             'released_by': hold.released_by,
             'released_at': hold.released_at.isoformat() if hold.released_at else None,
             'release_reason': hold.release_reason}
@@ -235,7 +239,7 @@ def hold_detail(hold: QualityHold, sku: str, bin_code: str) -> dict:
 
 def list_holds(session: Session, bid: int, wid: int | None = None,
                status: str | None = None, limit: int = 100, before: int | None = None,
-               sku: str | None = None) -> list[dict]:
+               sku: str | None = None, min_hours: int = 0) -> list[dict]:
     if status not in (None, 'active', 'released'):
         raise DomainError('Invalid hold status')
     q = (select(QualityHold, Product.sku, WarehouseBin.code)
@@ -247,6 +251,8 @@ def list_holds(session: Session, bid: int, wid: int | None = None,
         q = q.where(QualityHold.warehouse_id == wid)
     if status is not None:
         q = q.where(QualityHold.status == status)
+    if min_hours:
+        q = q.where(QualityHold.created_at <= utcnow() - timedelta(hours=min_hours))
     if before is not None:
         q = q.where(QualityHold.id < before)
     if sku:

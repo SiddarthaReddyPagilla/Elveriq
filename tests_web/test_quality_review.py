@@ -153,3 +153,15 @@ def test_pickable_overlap(client):
     lot(client, h, wid, src)
     row = client.get(url).json()[0]
     assert (row['active_hold_units'], row['blocked'], row['safe_to_pick']) == (4, 10, 0)
+
+
+def test_queue_export(client):
+    h, wid, src = placed(client)
+    hold(client, h, wid, src, 1, reason='=dangerous(123)')
+    url = '/api/quality/exceptions.csv'
+    assert "'=dangerous" in client.get(url).text
+    assert 'dangerous' not in client.get(url + '?min_hours=1').text
+    with client.test_db.SessionLocal() as db:
+        db.scalar(select(User).where(User.email == 'owner@example.com')).role = 'staff'
+        db.commit()
+    assert client.get(url).status_code == 403
