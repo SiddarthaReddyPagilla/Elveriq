@@ -23,3 +23,13 @@ def test_service_permissions(client):
         with pytest.raises(DomainError, match='permissions'):
             place_hold(db, user.business_id, wid, src, 'PRODUCT-1', 1,
                        'Damaged packaging', user.id, 'quality-key-0001')
+
+
+def test_balance_drift(client):
+    h, wid, src = placed(client)
+    hid = hold(client, h, wid, src, 5).json()['id']
+    with client.test_db.SessionLocal() as db:
+        db.scalar(select(BinStock).where(BinStock.bin_id == src)).on_hand = 4
+        db.commit()
+    assert release(client, h, hid).status_code == 409
+    assert client.get('/api/quality/holds').json()[0]['status'] == 'active'

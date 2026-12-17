@@ -128,6 +128,14 @@ def place_hold(session: Session, bid: int, wid: int, bin_id: int, sku: str,
     return session.get(QualityHold, inserted), False
 
 
+def _verify_balance(session, hold):
+    physical = session.scalar(select(BinStock.on_hand).where(
+        BinStock.business_id == hold.business_id, BinStock.warehouse_id == hold.warehouse_id,
+        BinStock.bin_id == hold.bin_id, BinStock.product_id == hold.product_id).with_for_update())
+    if physical is None or physical < held_units(session, hold.business_id, hold.bin_id, hold.product_id):
+        raise DomainError('Reconcile physical stock before quality disposition', 409)
+
+
 def release_hold(session: Session, bid: int, hold_id: int, actor_id: int,
                  reason: str) -> QualityHold:
     """Release an active hold after QA disposition; reason is audited."""
@@ -138,6 +146,8 @@ def release_hold(session: Session, bid: int, hold_id: int, actor_id: int,
     if hold is None:
         raise DomainError('Quality hold not found', 404)
     _lock_stock(session, bid, hold.warehouse_id, hold.product_id)
+    session.refresh(hold)
+    _verify_balance(session, hold)
     result = session.execute(update(QualityHold).where(
         QualityHold.id == hold_id, QualityHold.business_id == bid,
         QualityHold.status == 'active').values(
@@ -167,6 +177,7 @@ def dispose_hold(session: Session, bid: int, hold_id: int, actor_id: int,
     session.refresh(hold)
     if hold.status != 'active':
         raise DomainError('Quality hold is already released', 409)
+    _verify_balance(session, hold)
     qty = hold.quantity
     debited = session.execute(update(BinStock).where(
         BinStock.business_id == bid, BinStock.warehouse_id == hold.warehouse_id,
