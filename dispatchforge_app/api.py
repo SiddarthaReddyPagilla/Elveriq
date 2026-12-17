@@ -1394,10 +1394,10 @@ from . import quality_service
 
 
 class QualityHoldIn(BaseModel):
-    warehouse_id: int = Field(gt=0)
-    bin_id: int = Field(gt=0)
+    warehouse_id: int = Field(strict=True, gt=0)
+    bin_id: int = Field(strict=True, gt=0)
     sku: str = Field(min_length=1, max_length=80)
-    quantity: int = Field(ge=1, le=1_000_000)
+    quantity: int = Field(strict=True, ge=1, le=1_000_000)
     reason: str = Field(min_length=8, max_length=250)
 
 
