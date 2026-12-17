@@ -168,12 +168,13 @@ def lot_events(session,bid,lot_id,limit=100):
 
 
 def _lock_observed_stock(session, bid, lot):
+    # Match transfer_stock lock order even when warehouse and stock IDs diverge.
     warehouses = select(LotBinObservation.warehouse_id).where(
         LotBinObservation.business_id == bid, LotBinObservation.lot_id == lot.id,
         LotBinObservation.quantity > 0)
     session.scalars(select(StockLevel.id).where(StockLevel.business_id == bid,
         StockLevel.product_id == lot.product_id, StockLevel.warehouse_id.in_(warehouses)
-    ).order_by(StockLevel.warehouse_id).with_for_update()).all()
+    ).order_by(StockLevel.id).with_for_update()).all()
 
 
 def recall_lot(session,bid,lot_id,actor_id,reason):

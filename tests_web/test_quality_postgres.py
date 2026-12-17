@@ -101,6 +101,8 @@ def test_quality_sql_upgrade_and_immutable_backfill(pg_store):
                    :uid, 'legacy-hold', repeat('a', 64) FROM products WHERE business_id=:bid"""),
             dict(bid=bid, wid=wid, src=src, uid=uid))
         conn.exec_driver_sql((migrations / '20261217_quality_events.sql').read_text())
+        from scripts.check_schema_readiness import quality_gaps
+        assert quality_gaps(engine) == []
         assert conn.scalar(text('SELECT kind FROM quality_hold_events')) == 'placed'
         with pytest.raises(DBAPIError, match='append only'):
             conn.exec_driver_sql('DELETE FROM quality_hold_events')

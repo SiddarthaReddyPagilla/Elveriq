@@ -183,3 +183,29 @@ def test_stock_filters(client):
     for field in ('quality-warehouse', 'quality-age', 'quality-refreshed'):
         assert f'id="{field}"' in html
     assert 'Safe to pick' in client.get('/static/stock_safety.js').text
+
+
+def test_quality_preflight():
+    from sqlalchemy import create_engine, text
+    from dispatchforge_app.models import Base
+    from scripts.check_schema_readiness import quality_gaps, schema_gaps
+    engine = create_engine('sqlite://')
+    Base.metadata.create_all(engine)
+    assert schema_gaps(engine) == ([], {})
+    assert quality_gaps(engine) == []
+    with engine.begin() as connection:
+        connection.execute(text('DROP INDEX ix_quality_event_timeline'))
+    assert quality_gaps(engine) == ['ix_quality_event_timeline']
+    engine.dispose()
+
+
+def test_recall_lock_order_matches_transfers():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from sqlalchemy.dialects import postgresql
+    from dispatchforge_app.lot_service import _lock_observed_stock
+    session = Mock()
+    _lock_observed_stock(session, 1, SimpleNamespace(id=1, product_id=2))
+    statement = session.scalars.call_args.args[0]
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    assert 'ORDER BY stock_levels.id FOR UPDATE' in sql

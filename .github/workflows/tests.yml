@@ -36,5 +36,12 @@ jobs:
         run: python -m pip install -r requirements-dev.txt
       - name: Verify read-only warehouse integrity endpoints
         run: python -m pytest -q tests_web/test_integrity_audit.py
-      - name: Run complete test suite
-        run: python -m pytest -q
+      - name: Check application syntax and imports
+        run: |
+          python -m compileall -q dispatchforge_app
+          python -c 'import dispatchforge_app.api, dispatchforge_app.models'
+          for f in dispatchforge_app/static/*.js; do node --check "$f"; done
+      - name: Run complete test suite including PostgreSQL and reject skips
+        run: |
+          python -m pytest -q -rs --junitxml=results.xml
+          python -c "import xml.etree.ElementTree as ET; raise SystemExit(bool(ET.parse('results.xml').findall('.//skipped')))"
