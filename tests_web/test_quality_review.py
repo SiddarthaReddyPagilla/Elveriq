@@ -33,3 +33,14 @@ def test_balance_drift(client):
         db.commit()
     assert release(client, h, hid).status_code == 409
     assert client.get('/api/quality/holds').json()[0]['status'] == 'active'
+
+
+def test_event_creation(client):
+    from dispatchforge_app.models import QualityHoldEvent
+    h, wid, src = placed(client)
+    hid = hold(client, h, wid, src, 2).json()['id']
+    hold(client, h, wid, src, 2)
+    assert release(client, h, hid).status_code == 200
+    with client.test_db.SessionLocal() as db:
+        assert db.scalars(select(QualityHoldEvent.kind).order_by(QualityHoldEvent.id)).all() == [
+            'placed', 'released']

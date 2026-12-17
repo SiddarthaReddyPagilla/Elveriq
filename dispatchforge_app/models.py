@@ -620,3 +620,20 @@ class QualityHold(Base):
     released_by: Mapped[int | None] = mapped_column(ForeignKey('users.id'))
     released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     release_reason: Mapped[str] = mapped_column(String(250), default='', nullable=False)
+
+
+class QualityHoldEvent(Base):
+    __tablename__ = 'quality_hold_events'
+    __table_args__ = (
+        UniqueConstraint('hold_id', 'kind', name='uq_quality_event_kind'),
+        CheckConstraint("kind IN ('placed','released','disposed')", name='quality_event_kind'),
+        Index('ix_quality_event_timeline', 'business_id', 'hold_id', 'id'),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_id: Mapped[int] = mapped_column(ForeignKey('businesses.id'))
+    hold_id: Mapped[int] = mapped_column(ForeignKey('quality_holds.id'))
+    actor_id: Mapped[int] = mapped_column(ForeignKey('users.id'))
+    kind: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str] = mapped_column(String(250))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    retry_key: Mapped[str | None] = mapped_column(String(128))

@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from .errors import DomainError
 from .inventory_service import clean_text, get_stock
 from .models import (BinStock, Product, QualityHold, StockLevel, StockMovement,
-                     User, WarehouseBin, utcnow)
+                     QualityHoldEvent, User, WarehouseBin, utcnow)
 
 KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{7,127}\Z")
 
@@ -77,6 +77,12 @@ def _replay(session: Session, bid: int, key: str, fingerprint: str):
     return previous
 
 
+def _record(session, hold, actor_id, kind, reason, retry_key=None):
+    session.add(QualityHoldEvent(business_id=hold.business_id, hold_id=hold.id,
+        actor_id=actor_id, kind=kind, reason=reason, retry_key=retry_key))
+    session.flush()
+
+
 def place_hold(session: Session, bid: int, wid: int, bin_id: int, sku: str,
                quantity: int, reason: str, actor_id: int,
                idempotency_key: str | None) -> tuple[QualityHold, bool]:
@@ -125,7 +131,9 @@ def place_hold(session: Session, bid: int, wid: int, bin_id: int, sku: str,
         if previous is None:
             raise RuntimeError('Idempotency result not visible after concurrent write')
         return previous, True
-    return session.get(QualityHold, inserted), False
+    hold = session.get(QualityHold, inserted)
+    _record(session, hold, actor_id, 'placed', reason)
+    return hold, False
 
 
 def _verify_balance(session, hold):
@@ -156,6 +164,7 @@ def release_hold(session: Session, bid: int, hold_id: int, actor_id: int,
     if result.rowcount != 1:
         raise DomainError('Quality hold is already released', 409)
     session.refresh(hold)
+    _record(session, hold, actor_id, 'released', reason)
     return hold
 
 
@@ -199,7 +208,7 @@ def dispose_hold(session: Session, bid: int, hold_id: int, actor_id: int,
         product_id=hold.product_id, user_id=actor_id, kind='quality_disposal',
         on_hand_delta=-qty, reserved_delta=0,
         note=f'Hold #{hold.id} bin {code}: {reason}'[:250]))
-    session.flush()
+    _record(session, hold, actor_id, 'disposed', reason)
     session.refresh(hold)
     return hold
 
