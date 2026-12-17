@@ -10,7 +10,7 @@ from sqlalchemy import select, func, update, exists, and_, or_
 from sqlalchemy.orm import Session
 from .errors import DomainError
 from .models import (Product, Warehouse, WarehouseBin, BinStock, InventoryLot,
-                     LotBinObservation, InventoryLotEvent, utcnow)
+                     StockLevel, LotBinObservation, InventoryLotEvent, utcnow)
 
 CODE = re.compile(r'[A-Z0-9][A-Z0-9._:-]{0,79}\Z')
 
@@ -121,6 +121,9 @@ def observe_lot(session, bid, lot_id, warehouse_id, bin_id, quantity, actor_id):
     lot = tenant_lot(session,bid,lot_id,lock=True)
     if lot.status != 'active':
         raise DomainError('Cannot observe recalled lot as available',409)
+    session.scalar(select(StockLevel.id).where(StockLevel.business_id == bid,
+        StockLevel.warehouse_id == warehouse_id, StockLevel.product_id == lot.product_id
+    ).with_for_update())
     stock = tenant_bin_stock(session,bid,warehouse_id,bin_id,lot.product_id)
     previous=session.scalar(select(LotBinObservation).where(
         LotBinObservation.business_id==bid,LotBinObservation.bin_id==bin_id,
@@ -164,6 +167,15 @@ def lot_events(session,bid,lot_id,limit=100):
         actor_id=e.actor_id,at=e.created_at.isoformat()) for e in session.scalars(q)]
 
 
+def _lock_observed_stock(session, bid, lot):
+    warehouses = select(LotBinObservation.warehouse_id).where(
+        LotBinObservation.business_id == bid, LotBinObservation.lot_id == lot.id,
+        LotBinObservation.quantity > 0)
+    session.scalars(select(StockLevel.id).where(StockLevel.business_id == bid,
+        StockLevel.product_id == lot.product_id, StockLevel.warehouse_id.in_(warehouses)
+    ).order_by(StockLevel.warehouse_id).with_for_update()).all()
+
+
 def recall_lot(session,bid,lot_id,actor_id,reason):
     reason=(reason or '').strip()
     if not 8 <= len(reason) <= 250:
@@ -171,6 +183,7 @@ def recall_lot(session,bid,lot_id,actor_id,reason):
     lot=tenant_lot(session,bid,lot_id,lock=True)
     if lot.status=='recalled':
         raise DomainError('Lot is already recalled',409)
+    _lock_observed_stock(session, bid, lot)
     lot.status='recalled'
     add_event(session,bid,lot_id,actor_id,'recalled',reason)
     session.flush()
@@ -184,6 +197,7 @@ def restore_lot(session,bid,lot_id,actor_id,reason):
     lot=tenant_lot(session,bid,lot_id,lock=True)
     if lot.status!='recalled':
         raise DomainError('Only recalled lots can be restored',409)
+    _lock_observed_stock(session, bid, lot)
     lot.status='active'
     add_event(session,bid,lot_id,actor_id,'restored',reason)
     session.flush()

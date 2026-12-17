@@ -71,3 +71,13 @@ def test_review_paging(client):
     assert client.get(url).json()[0]['id'] == ids[2]
     assert client.get(url + f'&before={ids[2]}').json()[0]['id'] == ids[1]
     assert client.get('/api/quality/holds?sku=other').json() == []
+
+
+def test_lot_transitions(client):
+    from tests_web.test_stock_availability import lot, row
+    h, wid, src = placed(client)
+    lid = lot(client, h, wid, src, recall=False)
+    assert row(client, wid)['blocked'] == 0
+    assert client.post(f'/api/lots/{lid}/recall', headers=h,
+                       json={'reason': 'Vendor recall notice'}).status_code == 200
+    assert row(client, wid)['blocked'] == 10
