@@ -175,3 +175,11 @@ def test_manager_controls(client):
         db.commit()
     html = client.get('/app').text
     assert 'id="quality-release"' not in html and 'id="quality-hold-results"' in html
+
+
+def test_stock_filters(client):
+    register(client)
+    html = client.get('/app').text
+    for field in ('quality-warehouse', 'quality-age', 'quality-refreshed'):
+        assert f'id="{field}"' in html
+    assert 'Safe to pick' in client.get('/static/stock_safety.js').text

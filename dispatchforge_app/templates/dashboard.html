@@ -254,6 +254,10 @@
   <p id="lot-feedback" role="status" aria-live="polite"></p>
   <div class="panel" id="stock-safety"><h3>Stock safety</h3>
     <p>Ledger quantities (authoritative) with quality-held and lot-restricted units removed from what can be promised, moved, picked or transferred. Observed lot units are advisory evidence only.</p>
+    <label>Warehouse<select id="quality-warehouse"><option value="">All warehouses</option></select></label>
+    <label>Hold age<select id="quality-age"><option value="0">All ages</option>
+      <option value="24">24 hours or more</option><option value="72">72 hours or more</option></select></label>
+    <time id="quality-refreshed"></time>
     <button type="button" class="button button-secondary" id="stock-safety-refresh">Refresh stock safety</button>
     <div id="stock-safety-results" class="table-wrap"></div>
     <h3>Active quality holds</h3>

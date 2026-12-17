@@ -79,10 +79,25 @@
     } while (page.length === 200);
     return holds;
   }
+  const warehouse = get('quality-warehouse'), age = get('quality-age');
+  let generation = 0;
   async function refresh() {
+    const request = ++generation;
+    const filter = warehouse.value ? 'warehouse_id=' + warehouse.value : '';
+    const queue = filter + '&min_hours=' + age.value;
+    get('quality-refreshed').textContent = 'Refreshing…';
+    if (create) {
+      get('quality-export').href = '/api/quality/exceptions.csv?' + queue;
+      create.elements.location.replaceChildren();
+      release.elements.hold.replaceChildren();
+    }
     try {
-      const [stock, holds, bins] = await Promise.all([
-        api('/inventory/availability'), activeHolds(''), create ? api('/locations/stock') : []]);
+      const [stock, holds, bins, sites] = await Promise.all([
+        api('/inventory/availability?' + filter), activeHolds('&' + queue),
+        create ? api('/locations/stock?' + filter) : [], api('/warehouses')]);
+      if (request !== generation) return;
+      populate(warehouse, 'All warehouses', sites.map(site => new Option(site.name, String(site.id))));
+      get('quality-refreshed').textContent = 'Updated ' + new Date().toLocaleTimeString();
       if (create) {
         populate(create.elements.location, 'Select physical stock', bins.filter(b => b.on_hand > 0)
           .map(b => new Option('#' + b.warehouse_id + ' · ' + b.bin_code + ' · ' + b.sku +
@@ -94,22 +109,28 @@
       }
       const restricted = stock.filter(row => row.blocked > 0 || row.observed_restricted_lot_units > 0);
       get('stock-safety-results').replaceChildren(table(
-        ['Warehouse', 'SKU', 'On hand', 'Reserved', 'Quality held', 'Lot restricted',
+        ['Warehouse', 'SKU', 'On hand', 'Reserved', 'Active holds (units)', 'Safe to pick', 'Lot restricted',
          'Available to promise', 'Observed restricted lot units (advisory)'],
-        stock.map(row => [row.warehouse, row.sku, row.on_hand, row.reserved, row.quality_held,
+        stock.map(row => [row.warehouse, row.sku, row.on_hand, row.reserved, row.active_hold_units, row.safe_to_pick,
           row.lot_restricted, row.available_to_promise, row.observed_restricted_lot_units])));
       if (!stock.length) get('stock-safety-results').textContent = 'No inventory records yet.';
       get('quality-hold-results').replaceChildren(table(
-        ['Hold', 'Bin', 'SKU', 'Units', 'Reason', 'Placed'],
-        holds.map(hold => [hold.id, hold.bin_code, hold.sku, hold.quantity, hold.reason,
+        ['Hold', 'Bin', 'SKU', 'Units', 'Reason', 'Age (hours)', 'Placed'],
+        holds.map(hold => [hold.id, hold.bin_code, hold.sku, hold.quantity, hold.reason, hold.age_hours,
           hold.created_at.slice(0, 10)])));
       if (!holds.length) get('quality-hold-results').textContent = 'No active quality holds.';
       get('stock-safety-feedback').textContent =
         `${restricted.length} warehouse/SKU rows have restricted stock · ${holds.length} active holds`;
     } catch (error) {
+      if (request !== generation) return;
+      get('quality-refreshed').textContent = 'Refresh failed';
+      get('stock-safety-results').replaceChildren();
+      get('quality-hold-results').replaceChildren();
       get('stock-safety-feedback').textContent = error.message;
     }
   }
+  warehouse.addEventListener('change', refresh);
+  age.addEventListener('change', refresh);
   get('stock-safety-refresh').addEventListener('click', refresh);
   refresh();
 })();
