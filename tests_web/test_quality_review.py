@@ -141,3 +141,15 @@ def test_no_unknown_increases(client):
     assert client.post('/api/stock/adjust', headers=h, json=dict(warehouse_id=wid,
         sku='RETURN-1', delta=5, note='Unknown')).status_code == 409
     assert client.get('/api/inventory').json()[0]['on_hand'] == 13
+
+
+def test_pickable_overlap(client):
+    from tests_web.test_stock_availability import lot
+    h, wid, src = placed(client)
+    hold(client, h, wid, src, 4)
+    url = '/api/inventory/availability?limit=1'
+    assert client.get(url).json()[0]['safe_to_pick'] == 6
+    assert client.get(url + '&offset=1').json() == []
+    lot(client, h, wid, src)
+    row = client.get(url).json()[0]
+    assert (row['active_hold_units'], row['blocked'], row['safe_to_pick']) == (4, 10, 0)

@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from .errors import DomainError
 from .lot_service import restricted_bin_expr
 from .models import (BinStock, InventoryLot, LotBinObservation, Product, StockLevel,
-                     Warehouse, utcnow)
+                     Warehouse, WarehouseBin, utcnow)
 from .quality_service import held_units_expr
 
 
@@ -85,7 +85,7 @@ def available_to_promise_expr(as_of=None):
 
 
 def availability(session: Session, bid: int, wid: int | None = None,
-                 sku: str | None = None) -> list[dict]:
+                 sku: str | None = None, limit=None, offset=0) -> list[dict]:
     """Per warehouse/SKU availability, separating ledger values from lot evidence."""
     if wid is not None and session.scalar(select(Warehouse.id).where(
             Warehouse.id == wid, Warehouse.business_id == bid)) is None:
@@ -103,11 +103,17 @@ def availability(session: Session, bid: int, wid: int | None = None,
                            and_(InventoryLot.expires_on.is_not(None),
                                 InventoryLot.expires_on <= as_of)))
                 .correlate(StockLevel).scalar_subquery())
+    active = select(WarehouseBin.id).where(WarehouseBin.business_id == BinStock.business_id,
+        WarehouseBin.warehouse_id == BinStock.warehouse_id, WarehouseBin.id == BinStock.bin_id,
+        WarehouseBin.active.is_(True)).correlate(BinStock).exists()
+    free = bin_free_units_expr(as_of)
+    pickable = case((and_(active, free > 0), free), else_=0)
     q = (select(StockLevel, Product.sku, Warehouse.name,
                 _warehouse_sum(BinStock.on_hand).label('placed'),
                 _warehouse_sum(restricted_units).label('lot_restricted'),
                 _warehouse_sum(held_units).label('quality_held'),
-                observed.label('observed'))
+                _warehouse_sum(pickable), _warehouse_sum(BinStock.allocated),
+                _warehouse_sum(held_units_expr()), observed.label('observed'))
          .join(Product, Product.id == StockLevel.product_id)
          .join(Warehouse, Warehouse.id == StockLevel.warehouse_id)
          .where(StockLevel.business_id == bid, Product.business_id == bid,
@@ -117,15 +123,16 @@ def availability(session: Session, bid: int, wid: int | None = None,
     if sku:
         q = q.where(Product.sku == sku.strip().upper())
     rows = []
-    for stock, product_sku, name, placed, restricted, held, observed_units in session.execute(
-            q.order_by(Warehouse.name, Product.sku)):
+    for stock, product_sku, name, placed, restricted, held, safe, allocated, raw, observed_units in session.execute(
+            q.order_by(Warehouse.name, Product.sku, StockLevel.id).offset(offset).limit(limit)):
         placed, restricted, held = int(placed or 0), int(restricted or 0), int(held or 0)
         blocked = restricted + held
         rows.append({
             'warehouse_id': stock.warehouse_id, 'warehouse': name, 'sku': product_sku,
             'on_hand': stock.on_hand, 'reserved': stock.reserved,
             'placed': placed, 'unlocated': stock.on_hand - placed,
-            'quality_held': held, 'lot_restricted': restricted, 'blocked': blocked,
+            'safe_to_pick': int(safe), 'allocated': int(allocated),
+            'active_hold_units': int(raw), 'quality_held': held, 'lot_restricted': restricted, 'blocked': blocked,
             'available_to_promise': max(0, stock.on_hand - stock.reserved - blocked),
             'observed_restricted_lot_units': int(observed_units or 0),
             'observed_lot_units_are_advisory': True,
