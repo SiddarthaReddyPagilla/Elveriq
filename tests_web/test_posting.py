@@ -40,3 +40,18 @@ def test_capture_and_rollback(journal):
         db.rollback()
     with factory() as db:
         assert not db.scalar(text('SELECT count(*) FROM inventory_postings'))
+
+
+def test_key_conflict(journal):
+    from dispatchforge_app.posting import posting
+
+    @posting
+    def reserve(session, bid, actor_id, key, qty):
+        session.execute(text('UPDATE stock_levels SET reserved=:q WHERE on_hand=10'), {'q': qty})
+
+    factory, _, (bid, uid, *_)=journal
+    with factory.begin() as db:
+        reserve(db, bid, uid, 'same', 1)
+        with pytest.raises(DomainError):
+            reserve(db, bid, uid, 'same', 2)
+        assert db.scalar(text('SELECT count(*) FROM posting_commands')) == 1
