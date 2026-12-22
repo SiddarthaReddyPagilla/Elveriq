@@ -47,3 +47,36 @@ CREATE TRIGGER immutable_command BEFORE UPDATE OR DELETE OR TRUNCATE ON posting_
     FOR EACH STATEMENT EXECUTE FUNCTION reject_posting_edit();
 CREATE TRIGGER immutable_posting BEFORE UPDATE OR DELETE OR TRUNCATE ON inventory_postings
     FOR EACH STATEMENT EXECUTE FUNCTION reject_posting_edit();
+
+CREATE FUNCTION capture_inventory() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    command uuid := nullif(current_setting('elveriq.command',true),'')::uuid;
+    prior jsonb := to_jsonb(OLD);
+    target jsonb := to_jsonb(NEW);
+    dimension text := CASE TG_TABLE_NAME WHEN 'stock_levels' THEN 'reserved' ELSE 'allocated' END;
+    held integer := 0;
+BEGIN
+    IF TG_TABLE_NAME='quality_holds' THEN
+        held := CASE WHEN NEW.status='active' THEN NEW.quantity ELSE 0 END
+              - CASE WHEN OLD.status='active' THEN OLD.quantity ELSE 0 END;
+    END IF;
+    IF held=0 AND coalesce((prior->>'on_hand')::integer,0)=coalesce((target->>'on_hand')::integer,0)
+       AND coalesce((prior->>dimension)::integer,0)=coalesce((target->>dimension)::integer,0)
+    THEN RETURN NEW; END IF;
+    IF command IS NULL THEN
+        command := gen_random_uuid();
+        INSERT INTO posting_commands(business_id,id,operation) VALUES(NEW.business_id,command,'unattributed');
+    END IF;
+    INSERT INTO inventory_postings(business_id,command_id,warehouse_id,product_id,bin_id,
+        physical_before,physical_after,committed_before,committed_after,held_delta)
+    VALUES(NEW.business_id,command,NEW.warehouse_id,NEW.product_id,(target->>'bin_id')::integer,
+        coalesce((prior->>'on_hand')::integer,0),coalesce((target->>'on_hand')::integer,0),
+        coalesce((prior->>dimension)::integer,0),coalesce((target->>dimension)::integer,0),held);
+    RETURN NEW;
+END $$;
+CREATE TRIGGER journal_stock AFTER INSERT OR UPDATE ON stock_levels
+    FOR EACH ROW EXECUTE FUNCTION capture_inventory();
+CREATE TRIGGER journal_bin AFTER INSERT OR UPDATE ON bin_stocks
+    FOR EACH ROW EXECUTE FUNCTION capture_inventory();
+CREATE TRIGGER journal_hold AFTER INSERT OR UPDATE ON quality_holds
+    FOR EACH ROW EXECUTE FUNCTION capture_inventory();

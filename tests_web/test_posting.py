@@ -30,3 +30,13 @@ def test_protected_journal(journal):
                 "INSERT INTO posting_commands(business_id,id,operation,actor_id) VALUES (:b,gen_random_uuid(),'bad',-1)"]:
         with pytest.raises(DBAPIError), factory.begin() as db:
             db.execute(text(sql), {'b': bid})
+
+
+def test_capture_and_rollback(journal):
+    factory, _, _ = journal
+    with factory.begin() as db:
+        db.execute(text('UPDATE stock_levels SET reserved=2 WHERE on_hand=10'))
+        assert db.scalar(text('SELECT committed_after FROM inventory_postings')) == 2
+        db.rollback()
+    with factory() as db:
+        assert not db.scalar(text('SELECT count(*) FROM inventory_postings'))

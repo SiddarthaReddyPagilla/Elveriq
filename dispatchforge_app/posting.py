@@ -12,3 +12,9 @@ def validate_delta(kind, units):
 def validate_transition(before, after):
     if (before, after) not in {('reserved', 'fulfilled'), ('reserved', 'canceled')}:
         raise DomainError('Invalid order transition', 409)
+
+
+def journal_enabled(session):
+    from sqlalchemy import text
+    return (session.get_bind().dialect.name == 'postgresql' and
+            session.scalar(text("SELECT to_regclass('posting_commands') IS NOT NULL")))
