@@ -45,6 +45,8 @@ def posting(function):
         key = data.get('key') or data.get('idempotency_key') or data.get('retry_key')
         digest = hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()
         params = dict(b=bid, actor=actor, op=op, k=key, digest=digest, id=str(uuid4()))
+        if key is not None and (not isinstance(key, str) or not key.strip() or len(key)>128):
+            raise DomainError('Invalid posting key')
         if key:
             db.execute(text('SELECT pg_advisory_xact_lock(hashtextextended(:scope,0))'),
                        {'scope': f'{bid}/{op}/{key}'})
@@ -52,6 +54,11 @@ def posting(function):
                 WHERE business_id=:b AND operation=:op AND request_key=:k'''), params)
             if previous and previous != digest:
                 raise DomainError('Posting key reused with changed input', 409)
+            if previous and op in ('apply_stock_delta', 'receive_purchase_line'):
+                from types import SimpleNamespace
+                snapshot = db.scalar(text('''SELECT metadata FROM posting_commands
+                    WHERE business_id=:b AND operation=:op AND request_key=:k'''), params)
+                return SimpleNamespace(**snapshot['response'])
             # Existing workflow replay paths recheck permissions and reconstruct responses.
         db.flush()
         db.info['posting'] = params
@@ -63,6 +70,10 @@ def posting(function):
             refs = {k: v for k, v in data.items() if k.endswith('_id') or
                     k in ('kind', 'action', 'reason', 'note', 'accepted', 'damaged')}
             refs['result_id'] = getattr(row, 'id', None)
+            if op == 'apply_stock_delta':
+                refs['response'] = dict(on_hand=row.on_hand, reserved=row.reserved)
+            if op == 'receive_purchase_line':
+                refs['response'] = dict(id=row.id, status=row.status)
             params['meta'] = json.dumps(refs, default=str)
             db.execute(text('''INSERT INTO posting_commands
                 (business_id,id,operation,actor_id,request_key,fingerprint,metadata)

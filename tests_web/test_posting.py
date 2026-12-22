@@ -72,3 +72,15 @@ def test_opening(journal):
         db.execute(text('ALTER TABLE stock_levels DISABLE TRIGGER journal_stock'))
         db.execute(text('UPDATE stock_levels SET on_hand=11 WHERE on_hand=12'))
         assert gaps(db) == 1
+
+
+def test_receive_replay(journal):
+    from dispatchforge_app.inventory_service import apply_stock_delta
+    factory, _, (bid, uid, wid, _)=journal
+    with factory.begin() as db:
+        for _ in range(2):
+            assert apply_stock_delta(db,bid,wid,'BOX',4,'receive','ok',uid,
+                                     idempotency_key='receipt1').on_hand == 14
+        with pytest.raises(DomainError):
+            apply_stock_delta(db,bid,wid,'BOX',5,'receive','ok',uid,idempotency_key='receipt1')
+        assert db.scalar(text('SELECT physical_after FROM inventory_postings')) == 14

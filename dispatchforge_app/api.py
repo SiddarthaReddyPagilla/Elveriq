@@ -313,7 +313,8 @@ def receive(payload: StockIn, request: Request,
             x_csrf_token: str = Header(default=""), session: Session = Depends(get_db)):
     actor = write_access(request, session, x_csrf_token)
     stock = apply_stock_delta(session, actor.business_id, payload.warehouse_id,
-                              payload.sku, payload.quantity, "receive", payload.note, actor.id)
+                              payload.sku, payload.quantity, "receive", payload.note, actor.id,
+                              idempotency_key=request.headers.get("Idempotency-Key"))
     session.commit()
     return {"on_hand": stock.on_hand, "reserved": stock.reserved}
 
@@ -328,7 +329,8 @@ def adjust(payload: AdjustIn, request: Request,
             raise DomainError('Positive adjustment requires inspection and a reason', 409)
         note = 'Inspected saleable: ' + note.strip()
     stock = apply_stock_delta(session, actor.business_id, payload.warehouse_id,
-                              payload.sku, payload.delta, "adjust", note, actor.id)
+                              payload.sku, payload.delta, "adjust", note, actor.id,
+                              idempotency_key=request.headers.get("Idempotency-Key"))
     session.commit()
     return {"on_hand": stock.on_hand, "reserved": stock.reserved}
 
@@ -622,7 +624,8 @@ def receive_purchase_order_line(order_id: int, payload: PurchaseReceiveIn, reque
                                 session: Session = Depends(get_db)):
     actor = write_access(request, session, x_csrf_token)
     order = receive_purchase_line(session, actor.business_id, order_id,
-                                  payload.line_id, payload.quantity, actor.id)
+                                  payload.line_id, payload.quantity, actor.id,
+                              idempotency_key=request.headers.get("Idempotency-Key"))
     session.commit()
     return {"id": order.id, "status": order.status}
 
