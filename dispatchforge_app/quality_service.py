@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from .posting import posting
 from .errors import DomainError
 from .inventory_service import clean_text, get_stock
 from .models import (BinStock, Product, QualityHold, StockLevel, StockMovement,
@@ -85,6 +86,7 @@ def _record(session, hold, actor_id, kind, reason, retry_key=None):
     session.flush()
 
 
+@posting
 def place_hold(session: Session, bid: int, wid: int, bin_id: int, sku: str,
                quantity: int, reason: str, actor_id: int,
                idempotency_key: str | None) -> tuple[QualityHold, bool]:
@@ -146,6 +148,7 @@ def _verify_balance(session, hold):
         raise DomainError('Reconcile physical stock before quality disposition', 409)
 
 
+@posting
 def release_hold(session: Session, bid: int, hold_id: int, actor_id: int,
                  reason: str, retry_key: str | None = None) -> QualityHold:
     """Release an active hold after QA disposition; reason is audited."""
@@ -180,6 +183,7 @@ def release_hold(session: Session, bid: int, hold_id: int, actor_id: int,
     return hold
 
 
+@posting
 def dispose_hold(session: Session, bid: int, hold_id: int, actor_id: int,
                  reason: str) -> QualityHold:
     """Write off held units (scrap/return-to-vendor) without ever making them available.

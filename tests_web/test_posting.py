@@ -127,3 +127,16 @@ def test_paired_transfer(journal):
             assert transfer_stock(db,b,w,d,'BOX',3,'',u,'post-transfer-01')[1] == replay
         assert db.execute(text("""SELECT count(*),sum(physical_after-physical_before),
             count(DISTINCT command_id) FROM inventory_postings""")).one() == (2,0,1)
+
+
+def test_correction_reason_and_actor(journal):
+    from dispatchforge_app.inventory_service import apply_stock_delta
+    from dispatchforge_app.cycle_count_service import start_count, post_count
+    factory, _, (b,u,w,_) = journal
+    with factory.begin() as db:
+        for note, actor in [('',u), ('damage',-1)]:
+            with pytest.raises(DomainError):
+                apply_stock_delta(db,b,w,'BOX',-1,'adjust',note,actor)
+        count = start_count(db,b,w,'BOX',u,'Recheck')
+        post_count(db,b,count.id,9,u)
+        assert db.scalar(text("SELECT metadata->'variance' FROM posting_commands")) == -1

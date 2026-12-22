@@ -1,6 +1,7 @@
 """Physical cycle counts with stale-snapshot and reservation protection."""
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
+from .posting import posting
 from .errors import DomainError
 from .warehouse_execution import protected_units_expr
 from .stock_safety import available_to_promise_expr, lock_stock_row
@@ -21,8 +22,11 @@ def start_count(session: Session, business_id: int, warehouse_id: int,
     return count
 
 
+@posting
 def post_count(session: Session, business_id: int, count_id: int,
                counted_on_hand: int, actor_id: int) -> CycleCount:
+    from .posting import require_owner
+    require_owner(session, business_id, actor_id)
     if type(counted_on_hand) is not int or not 0 <= counted_on_hand <= 10_000_000:
         raise DomainError("Counted units must be between 0 and 10,000,000")
     count = session.scalar(select(CycleCount).where(

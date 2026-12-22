@@ -74,6 +74,8 @@ def posting(function):
                 refs['response'] = dict(on_hand=row.on_hand, reserved=row.reserved)
             if op == 'receive_purchase_line':
                 refs['response'] = dict(id=row.id, status=row.status)
+            if op in ('post_count', 'post_bin_count'):
+                refs.update(reason=row.note or 'Physical count', variance=row.counted_on_hand-row.expected_on_hand)
             refs.update(params.pop('links', {}))
             params['meta'] = json.dumps(refs, default=str)
             db.execute(text('''INSERT INTO posting_commands
@@ -90,3 +92,11 @@ def posting(function):
         return result
 
     return execute
+
+
+def require_owner(session, bid, actor):
+    from sqlalchemy import select
+    from .models import User
+    if not session.scalar(select(User.id).where(User.business_id == bid,
+                                               User.id == actor, User.role == 'owner')):
+        raise DomainError('Inventory correction requires an owner', 403)

@@ -76,6 +76,11 @@ def get_stock(session: Session, business_id: int, warehouse_id: int, sku: str):
 def apply_stock_delta(session: Session, business_id: int, warehouse_id: int, sku: str,
                       change: int, kind: str, note: str = "", user_id: int | None = None,
                       *, idempotency_key: str | None = None):
+    if kind == 'adjust':
+        from .posting import require_owner
+        require_owner(session, business_id, user_id)
+        if not (note or '').strip():
+            raise DomainError('Adjustment reason required', 409)
     if kind in ('receive', 'adjust'):
         from .posting import validate_delta
         validate_delta(kind, change)
