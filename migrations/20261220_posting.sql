@@ -80,3 +80,33 @@ CREATE TRIGGER journal_bin AFTER INSERT OR UPDATE ON bin_stocks
     FOR EACH ROW EXECUTE FUNCTION capture_inventory();
 CREATE TRIGGER journal_hold AFTER INSERT OR UPDATE ON quality_holds
     FOR EACH ROW EXECUTE FUNCTION capture_inventory();
+
+CREATE VIEW posting_live AS
+SELECT business_id,warehouse_id,product_id,0 AS location,on_hand AS physical,
+       reserved AS committed,0::bigint AS held FROM stock_levels
+UNION ALL
+SELECT b.business_id,b.warehouse_id,b.product_id,b.bin_id,b.on_hand,b.allocated,
+       coalesce(h.held,0)
+FROM bin_stocks b LEFT JOIN (
+    SELECT business_id,warehouse_id,product_id,bin_id,sum(quantity) AS held
+    FROM quality_holds WHERE status='active' GROUP BY 1,2,3,4
+) h USING(business_id,warehouse_id,product_id,bin_id);
+
+CREATE VIEW posting_variance AS
+WITH ledger AS (
+    SELECT business_id,warehouse_id,product_id,coalesce(bin_id,0) AS location,
+           sum(physical_after-physical_before) AS physical,
+           sum(committed_after-committed_before) AS committed,sum(held_delta) AS held
+    FROM inventory_postings GROUP BY 1,2,3,4
+), compared AS (
+    SELECT business_id,warehouse_id,product_id,location,
+           coalesce(l.physical,0)-coalesce(j.physical,0) AS physical_gap,
+           coalesce(l.committed,0)-coalesce(j.committed,0) AS committed_gap,
+           coalesce(l.held,0)-coalesce(j.held,0) AS held_gap,
+           sum(CASE WHEN location=0 THEN l.physical ELSE -l.physical END)
+             OVER (PARTITION BY business_id,warehouse_id,product_id) AS unlocated
+    FROM posting_live l FULL JOIN ledger j USING(business_id,warehouse_id,product_id,location)
+)
+SELECT *,CASE WHEN unlocated<0 THEN 'OVERPLACED' WHEN physical_gap<>0 THEN 'PHYSICAL'
+              WHEN committed_gap<>0 THEN 'COMMITTED' WHEN held_gap<>0 THEN 'HELD' END AS discrepancy
+FROM compared;

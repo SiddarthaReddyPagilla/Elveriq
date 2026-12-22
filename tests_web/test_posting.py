@@ -55,3 +55,20 @@ def test_key_conflict(journal):
         with pytest.raises(DomainError):
             reserve(db, bid, uid, 'same', 2)
         assert db.scalar(text('SELECT count(*) FROM posting_commands')) == 1
+
+
+def gaps(db):
+    return db.scalar(text('SELECT count(*) FROM posting_variance WHERE discrepancy IS NOT NULL'))
+
+
+def test_opening(journal):
+    from pathlib import Path
+    with journal[0].begin() as db:
+        assert gaps(db) == 1
+        db.connection().exec_driver_sql(Path('scripts/posting_opening.sql').read_text())
+        assert gaps(db) == 0
+        db.execute(text('UPDATE stock_levels SET on_hand=12 WHERE on_hand=10'))
+        assert gaps(db) == 0
+        db.execute(text('ALTER TABLE stock_levels DISABLE TRIGGER journal_stock'))
+        db.execute(text('UPDATE stock_levels SET on_hand=11 WHERE on_hand=12'))
+        assert gaps(db) == 1
