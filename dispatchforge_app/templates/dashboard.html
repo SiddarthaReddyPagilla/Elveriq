@@ -252,6 +252,14 @@
     </div><button type="submit" class="button">Register lot</button></form>{% endif %}
   <div class="panel"><h3>Lot register</h3><div id="lot-results" class="table-wrap"></div></div>
   <p id="lot-feedback" role="status" aria-live="polite"></p>
+  <div class="panel">
+    <h3>Inventory journal · Shadow</h3>
+    <p>Owners and managers can review warehouse and bin changes separately.</p>
+    <button type="button" class="button button-secondary" id="journal-read">Load latest</button>
+    <button type="button" id="journal-next" hidden>Older entries</button>
+    <p id="journal-summary" role="status"></p>
+    <div id="journal-results" class="table-wrap"></div>
+  </div>
   <div class="panel" id="stock-safety"><h3>Stock safety</h3>
     <p>Ledger quantities (authoritative) with quality-held and lot-restricted units removed from what can be promised, moved, picked or transferred. Observed lot units are advisory evidence only.</p>
     <label>Warehouse<select id="quality-warehouse"><option value="">All warehouses</option></select></label>

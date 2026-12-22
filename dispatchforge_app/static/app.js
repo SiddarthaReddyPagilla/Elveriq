@@ -26,7 +26,19 @@
     element.className = `alert ${error ? 'error' : 'success'}`;
     element.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
+  const receiptKeys = new Map();
   async function api(path, options = {}) {
+    if (options.method === 'POST' && path.endsWith('/receive')) {
+      const command = JSON.stringify([path, options.body]);
+      const key = receiptKeys.get(command) || crypto.randomUUID();
+      receiptKeys.set(command, key);
+      const result = await request(path, {...options, headers: {...options.headers, 'Idempotency-Key': key}});
+      if (receiptKeys.get(command) === key) receiptKeys.delete(command);
+      return result;
+    }
+    return request(path, options);
+  }
+  async function request(path, options) {
     const response = await fetch(`/api${path}${options.method ? '' : suffix}`, {
       credentials: 'same-origin',
       ...options,

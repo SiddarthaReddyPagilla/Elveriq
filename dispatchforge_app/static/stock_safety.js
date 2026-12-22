@@ -10,6 +10,24 @@
     if (!result.ok) throw Error(data.error || data.detail || 'Request failed');
     return data;
   }
+  async function journal(cursor) {
+    const older = get('journal-next');
+    older.hidden = true;
+    get('journal-results').replaceChildren();
+    try {
+      const data = await api('/inventory/postings' + (cursor ? '?before=' + cursor : ''));
+      get('journal-summary').textContent = data.discrepancies + ' balance discrepancies';
+      get('journal-results').appendChild(table(
+        ['Time', 'Operation', 'Source ID', 'Operator ID', 'Warehouse', 'SKU', 'Bin', 'Physical Δ', 'Reserved / allocated Δ', 'Held Δ'],
+        data.items.map(r => [new Date(r.recorded_at).toLocaleString(), r.operation, r.source_id,
+          r.actor_id, r.warehouse_id, r.sku, r.bin_id ?? 'Warehouse total', r.physical, r.committed, r.held_delta])));
+      older.hidden = !data.before;
+      older.onclick = () => journal(data.before);
+    } catch (error) {
+      get('journal-summary').textContent = error.message;
+    }
+  }
+  get('journal-read').onclick = () => journal(null);
   function table(labels, rows) {
     const element = document.createElement('table');
     const head = document.createElement('tr');

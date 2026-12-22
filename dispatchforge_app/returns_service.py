@@ -4,11 +4,13 @@ Each receipt uses a unique business reference to make duplicate submissions visi
 """
 from sqlalchemy import select, func
 from sqlalchemy.orm import Session
+from .posting import posting
 from .errors import DomainError
 from .inventory_service import apply_stock_delta, clean_text
 from .models import CustomerOrder, OrderLine, Product, ReturnReceipt
 
 
+@posting
 def restock_return(session: Session, business_id: int, order_id: int,
                    sku: str, quantity: int, reference: str,
                    actor_id: int, reason: str = "", *, inspected_saleable: bool = False) -> ReturnReceipt:

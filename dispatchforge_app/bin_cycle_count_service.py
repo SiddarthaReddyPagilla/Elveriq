@@ -7,6 +7,7 @@ snapshots or active material-handling work for the counted location/SKU.
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
+from .posting import posting
 from .errors import DomainError
 from .inventory_service import clean_text, get_stock
 from .models import (BinCycleCount, BinStock, Product, StockLevel, StockMovement,
@@ -76,8 +77,11 @@ def start_bin_count(session: Session, bid: int, wid: int, bin_id: int,
     return count
 
 
+@posting
 def post_bin_count(session: Session, bid: int, count_id: int,
                    counted_on_hand: int, actor_id: int) -> BinCycleCount:
+    from .posting import require_owner
+    require_owner(session, bid, actor_id)
     if type(counted_on_hand) is not int or not 0 <= counted_on_hand <= 10_000_000:
         raise DomainError('Counted units must be between 0 and 10,000,000')
     count = _record(session, bid, count_id)

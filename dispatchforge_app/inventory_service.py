@@ -1,6 +1,7 @@
 """Tenant-scoped inventory commands and queries with an append-only movement trail."""
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
+from .posting import posting
 from .errors import DomainError
 from .models import Product, Warehouse, StockLevel, StockMovement, Supplier
 
@@ -71,8 +72,18 @@ def get_stock(session: Session, business_id: int, warehouse_id: int, sku: str):
     return product, stock
 
 
+@posting
 def apply_stock_delta(session: Session, business_id: int, warehouse_id: int, sku: str,
-                      change: int, kind: str, note: str = "", user_id: int | None = None):
+                      change: int, kind: str, note: str = "", user_id: int | None = None,
+                      *, idempotency_key: str | None = None):
+    if kind == 'adjust':
+        from .posting import require_owner
+        require_owner(session, business_id, user_id)
+        if not (note or '').strip():
+            raise DomainError('Adjustment reason required', 409)
+    if kind in ('receive', 'adjust'):
+        from .posting import validate_delta
+        validate_delta(kind, change)
     if change == 0 or abs(change) > 1_000_000:
         raise DomainError("Quantity change must be nonzero and within 1,000,000 units")
     product, stock = get_stock(session, business_id, warehouse_id, sku)

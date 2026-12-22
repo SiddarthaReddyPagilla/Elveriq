@@ -5,6 +5,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
+from .posting import posting
 from .errors import DomainError
 from .models import (InboundNotice, InboundNoticeLine, InboundReceipt, InboundNoticeEvent,
     PurchaseOrder, PurchaseOrderLine, Product, utcnow)
@@ -103,6 +104,7 @@ def arrive_notice(session: Session, bid: int, notice_id: int, actor_id: int):
     session.refresh(notice)
     return notice, False
 
+@posting
 def scan_receipt(session: Session, bid: int, notice_id: int, notice_line_id: int,
                  sku: str, accepted: int, damaged: int, damage_note: str, actor_id: int, key: str):
     """One atomic disposition, purchase receipt and stock movement per unique scan key."""

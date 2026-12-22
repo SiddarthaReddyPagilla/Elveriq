@@ -144,12 +144,12 @@ def test_cancel_releases_reserved_stock_and_putaway_capacity(client):
 def test_stock_reducers_respect_bin_and_pending_work(client):
     h,wid,a=prepare(client)
     tid=task(client,h,wid,a,15).json()['id']
-    assert client.post('/api/stock/adjust',headers=h,json={'warehouse_id':wid,'sku':'PRODUCT-1','delta':-6}).status_code==409
-    assert client.post('/api/stock/adjust',headers=h,json={'warehouse_id':wid,'sku':'PRODUCT-1','delta':-5}).status_code==200
+    assert client.post('/api/stock/adjust',headers=h,json={'warehouse_id':wid,'sku':'PRODUCT-1','note':'Damage','delta':-6}).status_code==409
+    assert client.post('/api/stock/adjust',headers=h,json={'warehouse_id':wid,'sku':'PRODUCT-1','note':'Damage','delta':-5}).status_code==200
     client.post(f'/api/tasks/{tid}/claim',headers=h)
     client.post(f'/api/tasks/{tid}/start',headers=h)
     assert complete(client,h,tid).status_code==200
-    assert client.post('/api/stock/adjust',headers=h,json={'warehouse_id':wid,'sku':'PRODUCT-1','delta':-1}).status_code==409
+    assert client.post('/api/stock/adjust',headers=h,json={'warehouse_id':wid,'sku':'PRODUCT-1','note':'Damage','delta':-1}).status_code==409
     # A physical relocation does not change the warehouse-level ledger balance.
     assert client.get('/api/inventory').json()[0]['on_hand']==15
     with client.test_db.SessionLocal() as session:

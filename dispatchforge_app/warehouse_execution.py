@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.dialects.postgresql import insert as postgres_insert
 
+from .posting import posting
 from .errors import DomainError
 from .inventory_service import clean_text, get_stock
 from .models import (BinStock, OutboundPick, Product, StockLevel, User, Warehouse, WarehouseBin,
@@ -229,6 +230,7 @@ def _fingerprint(payload: dict) -> str:
     return hashlib.sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+@posting
 def create_task(session: Session, bid: int, wid: int, sku: str, kind: str,
                 to_bin_id: int, qty: int, actor_id: int,
                 from_bin_id: int | None = None, assignee_id: int | None = None,
@@ -374,6 +376,7 @@ def start_task(session: Session, bid: int, task_id: int, actor_id: int):
     return task
 
 
+@posting
 def cancel_task(session: Session, bid: int, task_id: int, actor_id: int):
     task = _task(session, bid, task_id)
     _stock_guard(session, bid, task.warehouse_id, task.product_id)
@@ -405,6 +408,7 @@ def _credit_bin(session: Session, task: WarehouseTask):
     session.execute(stmt)
 
 
+@posting
 def complete_task(session: Session, bid: int, task_id: int, actor_id: int,
                   scan_sku: str, scan_to_bin: str, scan_from_bin: str | None = None):
     task = _task(session, bid, task_id)

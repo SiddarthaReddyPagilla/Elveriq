@@ -5,6 +5,7 @@ confirmation; no external supplier has actually shipped anything.
 """
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
+from .posting import posting
 from .errors import DomainError
 from .models import PurchaseOrder, PurchaseOrderLine, Product, Supplier, Warehouse
 from .inventory_service import apply_stock_delta, clean_text
@@ -50,8 +51,9 @@ def create_purchase_order(session: Session, business_id: int, supplier_id: int,
     return order
 
 
+@posting
 def receive_purchase_line(session: Session, business_id: int, order_id: int,
-                          line_id: int, quantity: int, actor_id: int) -> PurchaseOrder:
+                          line_id: int, quantity: int, actor_id: int, *, idempotency_key=None) -> PurchaseOrder:
     if not 1 <= quantity <= 1_000_000:
         raise DomainError("Receipt quantity must be 1–1,000,000")
     order = session.scalar(select(PurchaseOrder).where(
