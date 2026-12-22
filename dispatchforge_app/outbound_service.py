@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from .posting import posting
 from .errors import DomainError
 from .models import (BinStock, CustomerOrder, OrderLine, OutboundPick, OutboundPickEvent,
                      Product, StockLevel, StockMovement, OutboundShipment, WarehouseBin, OutboundCarton, OutboundCartonItem, utcnow)
@@ -54,6 +55,7 @@ def _insert_stmt(session: Session, model):
     return pg_insert(model) if session.get_bind().dialect.name == 'postgresql' else sqlite_insert(model)
 
 
+@posting
 def plan_pick(session: Session, bid: int, order_id: int, order_line_id: int,
               bin_id: int, quantity: int, actor_id: int, key: str):
     """Reserve real bin units for exactly one order line; safe under concurrent operators."""
@@ -181,6 +183,7 @@ def start_pick(session: Session, bid: int, pick_id: int, actor_id: int):
     return pick
 
 
+@posting
 def cancel_pick(session: Session, bid: int, pick_id: int, actor_id: int):
     pick = _pick(session, bid, pick_id)
     _stock_guard(session, bid, pick.warehouse_id, pick.product_id)
@@ -200,6 +203,7 @@ def cancel_pick(session: Session, bid: int, pick_id: int, actor_id: int):
     return pick
 
 
+@posting
 def scan_pick(session: Session, bid: int, pick_id: int, actor_id: int,
               scan_sku: str, scan_bin: str):
     """Physical removal is atomic with the pick event; accounting stays reserved."""

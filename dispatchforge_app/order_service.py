@@ -2,6 +2,7 @@
 from datetime import date
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
+from .posting import posting
 from .errors import DomainError
 from .inventory_service import clean_text, get_stock
 from .warehouse_execution import protected_units_expr
@@ -9,6 +10,7 @@ from .stock_safety import available_to_promise_expr, lock_stock_row
 from .models import CustomerOrder, OrderLine, OutboundPick, Product, StockLevel, StockMovement, Warehouse
 
 
+@posting
 def create_order(session: Session, business_id: int, warehouse_id: int, customer_name: str,
                  due_date: str, items: list[dict], user_id: int | None = None) -> CustomerOrder:
     customer_name = clean_text(customer_name, "Customer name", 150)
@@ -62,6 +64,7 @@ def create_order(session: Session, business_id: int, warehouse_id: int, customer
     return order
 
 
+@posting
 def change_order_status(session: Session, business_id: int, order_id: int,
                         action: str, user_id: int | None = None) -> CustomerOrder:
     if action not in {"fulfill", "cancel"}:

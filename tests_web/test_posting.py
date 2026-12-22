@@ -93,3 +93,17 @@ def test_putaway_scope(journal):
         assert db.execute(text("""SELECT physical_after,metadata->>'task_id'
             FROM inventory_postings JOIN posting_commands c ON c.id=command_id
             WHERE operation='complete_task' AND bin_id IS NOT NULL""")).one() == (10,'1')
+
+
+def test_pick_scope(journal):
+    from tests_web.test_outbound_postgres import prepare
+    from dispatchforge_app.outbound_service import plan_pick, claim_pick, start_pick, scan_pick
+    factory,b,u,w,loc,order,line = prepare(journal)
+    with factory.begin() as db:
+        pick,_ = plan_pick(db,b,order,line,loc,8,u,'posting-pick-01')
+        claim_pick(db,b,pick.id,u)
+        start_pick(db,b,pick.id,u)
+        for replay in (False,True):
+            assert scan_pick(db,b,pick.id,u,'BOX','PG-PICK')[1] == replay
+        assert db.execute(text("""SELECT physical_after,committed_after FROM inventory_postings
+            JOIN posting_commands c ON c.id=command_id WHERE operation='scan_pick'""")).one() == (2,0)
