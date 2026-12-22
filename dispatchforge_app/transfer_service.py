@@ -13,6 +13,7 @@ from sqlalchemy.dialects.postgresql import insert as postgres_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
+from .posting import posting
 from .errors import DomainError
 from .warehouse_execution import protected_units_expr
 from .stock_safety import available_to_promise_expr
@@ -31,6 +32,7 @@ def _fingerprint(source_id: int, destination_id: int, sku: str,
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+@posting
 def transfer_stock(session: Session, business_id: int, source_id: int,
                    destination_id: int, sku: str, quantity: int,
                    note: str = "", user_id: int | None = None,
@@ -161,6 +163,15 @@ def transfer_stock(session: Session, business_id: int, source_id: int,
             note=f"Transfer #{inserted}: {note}"[:250],
         ))
     session.flush()
+    if 'posting' in session.info:
+        from sqlalchemy import text
+        params = session.info['posting']
+        legs = session.execute(text("""SELECT warehouse_id,physical_after-physical_before
+            FROM inventory_postings WHERE business_id=:b AND command_id=CAST(:id AS uuid)
+            AND bin_id IS NULL"""), params).all()
+        if sorted(legs) != sorted([(source_id, -quantity), (destination_id, quantity)]):
+            raise DomainError("Transfer journal does not balance", 409)
+        params['links'] = {'transfer_id': transfer.id}
     return transfer, False
 
 

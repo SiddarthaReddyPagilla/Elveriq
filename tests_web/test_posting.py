@@ -117,3 +117,13 @@ def test_issue_links(journal):
             metadata->'carton_ids', metadata->'shipment_id'
             FROM inventory_postings JOIN posting_commands c ON c.id=command_id
             WHERE operation='dispatch_order'""")).one() == (-8,[1],1)
+
+
+def test_paired_transfer(journal):
+    from dispatchforge_app.transfer_service import transfer_stock
+    factory, _, (b,u,w,d) = journal
+    with factory.begin() as db:
+        for replay in (False, True):
+            assert transfer_stock(db,b,w,d,'BOX',3,'',u,'post-transfer-01')[1] == replay
+        assert db.execute(text("""SELECT count(*),sum(physical_after-physical_before),
+            count(DISTINCT command_id) FROM inventory_postings""")).one() == (2,0,1)
