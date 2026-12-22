@@ -151,3 +151,71 @@ def test_history(journal):
         assert history(db,b,first['before'])['items'][0]['id'] < first['before']
         assert not history(db,b+1)['items']
         assert len(history(db,b,warehouse=w,sku='box')['items']) == 1
+
+
+@pytest.fixture
+def balanced(journal):
+    from pathlib import Path
+    with journal[1].begin() as conn:
+        conn.exec_driver_sql(Path('scripts/posting_opening.sql').read_text())
+    yield journal
+    with journal[0]() as db:
+        assert gaps(db) == 0
+
+
+def test_late_hold(balanced):
+    from tests_web.test_quality_postgres import test_hold_during_pick_confirmation
+    test_hold_during_pick_confirmation(balanced)
+
+
+def test_racing_receipts(balanced):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from dispatchforge_app.inventory_service import apply_stock_delta
+    factory, _, (b,u,w,_) = balanced
+    ready = Barrier(2)
+
+    def run(_):
+        with factory.begin() as db:
+            ready.wait(timeout=10)
+            return apply_stock_delta(db,b,w,'BOX',2,'receive','',u,
+                                     idempotency_key='concurrent').on_hand
+
+    with ThreadPoolExecutor(2) as pool:
+        assert list(pool.map(run, range(2))) == [12,12]
+
+
+def test_transfer_vs_adjustment(balanced):
+    from dispatchforge_app.transfer_service import transfer_stock
+    from dispatchforge_app.inventory_service import apply_stock_delta
+    from tests_web.test_quality_postgres import blocked_writer
+    factory, _, (b,u,w,d) = balanced
+    blocked_writer(factory,
+        lambda db: transfer_stock(db,b,w,d,'BOX',8,'',u,'concurrent-transfer'),
+        lambda db: apply_stock_delta(db,b,w,'BOX',-4,'adjust','damage',u))
+
+
+def test_failed_command_append(balanced):
+    from sqlalchemy.exc import DBAPIError
+    from dispatchforge_app.inventory_service import apply_stock_delta
+    with pytest.raises(DBAPIError), balanced[0].begin() as db:
+        b,u,w,_ = balanced[2]
+        db.execute(text("ALTER TABLE posting_commands ADD CHECK(operation <> 'apply_stock_delta')"))
+        apply_stock_delta(db,b,w,'BOX',2,'receive','',u)
+    with balanced[0]() as db:
+        assert db.scalar(text('SELECT sum(on_hand) FROM stock_levels')) == 10
+
+
+def test_concurrent_asn(balanced):
+    from tests_web.test_ops_postgres import test_concurrent_identical_inbound_scan_posts_stock_once_postgres
+    test_concurrent_identical_inbound_scan_posts_stock_once_postgres(balanced)
+    with balanced[0]() as db:
+        assert db.scalar(text("SELECT count(*) FROM posting_commands WHERE operation='scan_receipt'")) == 1
+
+
+def test_transfer_race_and_rollback(balanced):
+    from tests_web.test_transfers_postgres import (
+        test_simultaneous_same_key_creates_one_transfer_postgres,
+        test_postgres_rolls_back_after_source_debit)
+    test_postgres_rolls_back_after_source_debit(balanced)
+    test_simultaneous_same_key_creates_one_transfer_postgres(balanced)
