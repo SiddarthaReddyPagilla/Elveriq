@@ -1490,3 +1490,15 @@ def export_quality(request: Request, warehouse_id: int | None = Query(default=No
     return Response(output.getvalue(), media_type='text/csv', headers={
         'Content-Disposition': 'attachment; filename="quality-exceptions.csv"',
         'Cache-Control': 'no-store'})
+
+
+@router.get('/inventory/postings')
+def inventory_postings(request: Request, before: int | None = Query(None, gt=0),
+                       limit: int = Query(50, ge=1, le=100),
+                       warehouse_id: int | None = Query(None, gt=0),
+                       sku: str | None = Query(None, max_length=80),
+                       session: Session = Depends(get_db)):
+    from .posting import history
+    actor = actor_from_session(session, request.session)
+    require_role(actor, {'owner', 'manager'})
+    return history(session, actor.business_id, before, limit, warehouse_id, sku)

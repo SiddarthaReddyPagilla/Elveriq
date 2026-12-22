@@ -100,3 +100,31 @@ def require_owner(session, bid, actor):
     if not session.scalar(select(User.id).where(User.business_id == bid,
                                                User.id == actor, User.role == 'owner')):
         raise DomainError('Inventory correction requires an owner', 403)
+
+
+def history(db, bid, before=None, limit=50, warehouse=None, sku=None):
+    from sqlalchemy import text
+    if not journal_enabled(db):
+        raise DomainError('PostgreSQL journal is not installed', 503)
+    filters = 'j.business_id=:b'
+    params = dict(b=bid, n=limit+1)
+    if warehouse is not None:
+        filters += ' AND j.warehouse_id=:w'
+        params['w'] = warehouse
+    if sku:
+        filters += ' AND p.sku=:sku'
+        params['sku'] = sku.strip().upper()
+    join = ' JOIN products p ON p.business_id=j.business_id AND p.id=j.product_id '
+    count = db.scalar(text('SELECT count(*) FROM posting_variance j' + join +
+                           'WHERE discrepancy IS NOT NULL AND ' + filters), params)
+    if before:
+        filters += ' AND j.id<:cursor'
+        params['cursor'] = before
+    rows = db.execute(text("""SELECT j.id,c.operation,c.actor_id,c.recorded_at,
+        c.metadata->>'result_id' AS source_id,j.warehouse_id,p.sku,j.bin_id,
+        physical_after-physical_before AS physical,committed_after-committed_before AS committed,
+        held_delta FROM inventory_postings j JOIN posting_commands c
+        ON c.business_id=j.business_id AND c.id=j.command_id""" + join +
+        'WHERE ' + filters + ' ORDER BY j.id DESC LIMIT :n'), params).mappings().all()
+    return dict(discrepancies=count, items=[dict(r) for r in rows[:limit]],
+                before=rows[limit-1]['id'] if len(rows)>limit else None)

@@ -140,3 +140,14 @@ def test_correction_reason_and_actor(journal):
         count = start_count(db,b,w,'BOX',u,'Recheck')
         post_count(db,b,count.id,9,u)
         assert db.scalar(text("SELECT metadata->'variance' FROM posting_commands")) == -1
+
+
+def test_history(journal):
+    from dispatchforge_app.posting import history
+    factory, _, (b,u,w,_) = journal
+    with factory.begin() as db:
+        db.execute(text('UPDATE stock_levels SET on_hand=on_hand+1'))
+        first = history(db,b,limit=1)
+        assert history(db,b,first['before'])['items'][0]['id'] < first['before']
+        assert not history(db,b+1)['items']
+        assert len(history(db,b,warehouse=w,sku='box')['items']) == 1
