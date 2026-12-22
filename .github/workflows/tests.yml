@@ -45,3 +45,14 @@ jobs:
         run: |
           python -m pytest -q -rs --junitxml=results.xml
           python -c "import xml.etree.ElementTree as ET; raise SystemExit(bool(ET.parse('results.xml').findall('.//skipped')))"
+      - name: Require journal migration and contention evidence
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          seen = {case.get('name') for case in ET.parse('results.xml').iter('testcase')}
+          required = {'test_release_gate', 'test_issue_links', 'test_concurrent_asn',
+                      'test_transfer_race_and_rollback', 'test_late_hold',
+                      'test_racing_receipts', 'test_failed_command_append'}
+          if required - seen:
+              raise SystemExit(sorted(required - seen))
+          PY

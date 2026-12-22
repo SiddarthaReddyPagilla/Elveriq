@@ -116,7 +116,10 @@ def change_order_status(session: Session, business_id: int, order_id: int,
                                   product_id=line.product_id, user_id=user_id,
                                   kind=action, on_hand_delta=hand_delta,
                                   reserved_delta=-line.quantity, note=f"Order #{order.id}"))
-    order.status = "fulfilled" if action == "fulfill" else "canceled"
+    from .posting import validate_transition
+    target = "fulfilled" if action == "fulfill" else "canceled"
+    validate_transition(order.status, target)
+    order.status = target
     session.flush()
     return order
 

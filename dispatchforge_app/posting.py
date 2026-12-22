@@ -37,12 +37,18 @@ def posting(function):
         bound.apply_defaults()
         data = dict(bound.arguments)
         db = data.pop('session')
-        if db.info.get('posting') or not journal_enabled(db):
+        if db.info.get('posting'):
+            return function(*args, **kwargs)
+        if not journal_enabled(db):
+            if (db.get_bind().dialect.name == 'postgresql' and
+                    function.__name__ in ('apply_stock_delta', 'receive_purchase_line') and
+                    data.get('idempotency_key') is not None):
+                raise DomainError('Keyed receipts and adjustments require the posting migration', 503)
             return function(*args, **kwargs)
         op = function.__name__
         bid = data.get('bid', data.get('business_id'))
         actor = data.get('actor_id', data.get('user_id'))
-        key = data.get('key') or data.get('idempotency_key') or data.get('retry_key')
+        key = next((data[k] for k in ('key', 'idempotency_key', 'retry_key') if k in data), None)
         digest = hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()
         params = dict(b=bid, actor=actor, op=op, k=key, digest=digest, id=str(uuid4()))
         if key is not None and (not isinstance(key, str) or not key.strip() or len(key)>128):
@@ -55,6 +61,8 @@ def posting(function):
             if previous and previous != digest:
                 raise DomainError('Posting key reused with changed input', 409)
             if previous and op in ('apply_stock_delta', 'receive_purchase_line'):
+                if data.get('kind') == 'adjust':
+                    require_owner(db, bid, actor)
                 from types import SimpleNamespace
                 snapshot = db.scalar(text('''SELECT metadata FROM posting_commands
                     WHERE business_id=:b AND operation=:op AND request_key=:k'''), params)

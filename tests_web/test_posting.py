@@ -219,3 +219,54 @@ def test_transfer_race_and_rollback(balanced):
         test_postgres_rolls_back_after_source_debit)
     test_postgres_rolls_back_after_source_debit(balanced)
     test_simultaneous_same_key_creates_one_transfer_postgres(balanced)
+
+
+def test_release_gate(pg_store):
+    from pathlib import Path
+    from scripts.check_posting import problems
+    with pg_store[1].connect() as conn:
+        assert 'inventory_postings' in problems(conn)
+        conn.exec_driver_sql(Path('migrations/20261220_posting.sql').read_text())
+        assert '1 balance discrepancies' in problems(conn)
+        conn.exec_driver_sql(Path('scripts/posting_opening.sql').read_text())
+        assert problems(conn) == []
+        conn.exec_driver_sql('ALTER TABLE bin_stocks DISABLE TRIGGER journal_bin')
+        assert 'journal_bin' in problems(conn)
+        conn.rollback()
+        assert 'inventory_postings' in problems(conn)
+
+
+def test_history_requires_authentication(tmp_path):
+    from fastapi.testclient import TestClient
+    from dispatchforge_app.database import Database
+    from dispatchforge_app.settings import Settings
+    from dispatchforge_app.web import create_app
+    from tests_web.test_warehouse_web import register
+    url = f"sqlite:///{tmp_path / 'history.db'}"
+    db = Database(url)
+    with TestClient(create_app(db, Settings('development','journal-secret',url))) as client:
+        assert client.get('/api/inventory/postings').status_code in (401,403)
+        register(client)
+        assert client.get('/api/inventory/postings').status_code == 503
+    db.dispose()
+
+
+def test_keyed_receipt_requires_migration(pg_store):
+    from dispatchforge_app.inventory_service import apply_stock_delta
+    factory, _, (b,u,w,_) = pg_store
+    with factory.begin() as db:
+        with pytest.raises(DomainError) as error:
+            apply_stock_delta(db,b,w,'BOX',1,'receive','',u,idempotency_key='retry')
+        assert error.value.status == 503
+
+
+def test_legacy_upgrade(pg_store):
+    from pathlib import Path
+    from tests_web.test_quality_postgres import test_quality_sql_upgrade_and_immutable_backfill
+    from scripts.check_posting import problems
+    test_quality_sql_upgrade_and_immutable_backfill(pg_store)
+    with pg_store[1].begin() as conn:
+        conn.exec_driver_sql(Path('migrations/20261220_posting.sql').read_text())
+        conn.exec_driver_sql(Path('scripts/posting_opening.sql').read_text())
+        assert conn.scalar(text('SELECT sum(held_delta) FROM inventory_postings')) == 2
+        assert problems(conn) == []
