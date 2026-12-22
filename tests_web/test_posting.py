@@ -13,3 +13,20 @@ def test_contract():
             validate_delta(*args)
     with pytest.raises(DomainError):
         validate_transition('fulfilled', 'reserved')
+
+
+@pytest.fixture
+def journal(pg_store):
+    from pathlib import Path
+    with pg_store[1].begin() as conn:
+        conn.exec_driver_sql(Path('migrations/20261220_posting.sql').read_text())
+    return pg_store
+
+
+def test_protected_journal(journal):
+    from sqlalchemy.exc import DBAPIError
+    factory, _, (bid, uid, *_)=journal
+    for sql in ['DELETE FROM inventory_postings', 'UPDATE posting_commands SET operation=null',
+                "INSERT INTO posting_commands(business_id,id,operation,actor_id) VALUES (:b,gen_random_uuid(),'bad',-1)"]:
+        with pytest.raises(DBAPIError), factory.begin() as db:
+            db.execute(text(sql), {'b': bid})
