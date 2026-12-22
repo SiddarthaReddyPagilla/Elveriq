@@ -84,3 +84,12 @@ def test_receive_replay(journal):
         with pytest.raises(DomainError):
             apply_stock_delta(db,bid,wid,'BOX',5,'receive','ok',uid,idempotency_key='receipt1')
         assert db.scalar(text('SELECT physical_after FROM inventory_postings')) == 14
+
+
+def test_putaway_scope(journal):
+    from tests_web.test_outbound_postgres import prepare
+    factory, *_ = prepare(journal)
+    with factory() as db:
+        assert db.execute(text("""SELECT physical_after,metadata->>'task_id'
+            FROM inventory_postings JOIN posting_commands c ON c.id=command_id
+            WHERE operation='complete_task' AND bin_id IS NOT NULL""")).one() == (10,'1')
