@@ -74,6 +74,7 @@ def posting(function):
                 refs['response'] = dict(on_hand=row.on_hand, reserved=row.reserved)
             if op == 'receive_purchase_line':
                 refs['response'] = dict(id=row.id, status=row.status)
+            refs.update(params.pop('links', {}))
             params['meta'] = json.dumps(refs, default=str)
             db.execute(text('''INSERT INTO posting_commands
                 (business_id,id,operation,actor_id,request_key,fingerprint,metadata)

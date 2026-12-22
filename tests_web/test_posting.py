@@ -107,3 +107,13 @@ def test_pick_scope(journal):
             assert scan_pick(db,b,pick.id,u,'BOX','PG-PICK')[1] == replay
         assert db.execute(text("""SELECT physical_after,committed_after FROM inventory_postings
             JOIN posting_commands c ON c.id=command_id WHERE operation='scan_pick'""")).one() == (2,0)
+
+
+def test_issue_links(journal):
+    from tests_web.test_outbound_postgres import test_concurrent_duplicate_dispatch_goods_issues_once_postgres
+    test_concurrent_duplicate_dispatch_goods_issues_once_postgres(journal)
+    with journal[0]() as db:
+        assert db.execute(text("""SELECT physical_after-physical_before,
+            metadata->'carton_ids', metadata->'shipment_id'
+            FROM inventory_postings JOIN posting_commands c ON c.id=command_id
+            WHERE operation='dispatch_order'""")).one() == (-8,[1],1)

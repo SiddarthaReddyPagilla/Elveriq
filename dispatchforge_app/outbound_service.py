@@ -358,6 +358,7 @@ def list_cartons(session: Session, bid: int, order_id: int | None = None):
     return result
 
 
+@posting
 def dispatch_order(session: Session, bid: int, order_id: int, actor_id: int,
                    carrier: str, tracking_reference: str, key: str):
     """Goods issue: atomic once-only warehouse debit + release of reserved order units."""
@@ -443,6 +444,9 @@ def dispatch_order(session: Session, bid: int, order_id: int, actor_id: int,
     for pick in picks:
         _event(session, pick, actor_id, 'shipped', f'Shipment #{shipment.id}')
     session.flush()
+    if 'posting' in session.info:
+        session.info['posting']['links'] = {
+            'shipment_id': shipment.id, 'carton_ids': sorted(c.id for c in cartons)}
     return shipment, False
 
 
